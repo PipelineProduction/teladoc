@@ -244,6 +244,13 @@ def _convert_o_layout_sections_to_gmail_table(html):
     return section_re.sub(_section_to_row, html)
 
 
+_QWEB_DIRECTIVE_RE = re.compile(r"<t\b|\bt-(?:if|elif|else|out|esc|foreach|set|call)\s*=", re.IGNORECASE)
+
+
+def _contains_qweb_directives(html):
+    return bool(isinstance(html, str) and _QWEB_DIRECTIVE_RE.search(html))
+
+
 def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
@@ -280,16 +287,8 @@ class MailingMailing(models.Model):
         return domain
 
     def _render_field(self, field, res_ids, *args, **kwargs):
-        for rec in self:
-            vals = {}
-            for fname in ("body_arch", "body_html"):
-                raw = rec[fname]
-                if isinstance(raw, str) and (LEGACY_STATIC_IMG_BASE in raw or "/web/image/" in raw):
-                    fixed_urls = rewrite_email_image_urls(raw)
-                    if fixed_urls != raw:
-                        vals[fname] = fixed_urls
-            if vals:
-                rec.sudo().write(vals)
+        # Never write body_arch/body_html before QWeb evaluation: writing body_html via ORM
+        # invokes Odoo HTML sanitization and strips <t t-if>/<t t-else> blocks.
         res = super()._render_field(field, res_ids, *args, **kwargs)
         if field == "body_html" and isinstance(res, dict):
             for rec_id, val in list(res.items()):
@@ -300,18 +299,13 @@ class MailingMailing(models.Model):
     def action_fix_gmail_layout(self):
         updated = 0
         for rec in self:
-            vals = {}
-            if rec.body_arch:
-                fixed_arch = rewrite_email_image_urls(rec.body_arch)
-                if fixed_arch != rec.body_arch:
-                    vals["body_arch"] = fixed_arch
-            source = vals.get("body_arch") or rec.body_html or rec.body_arch or ""
-            if source:
-                fixed = fix_odoo_email_html_for_gmail(source)
-                if fixed != rec.body_html:
-                    vals["body_html"] = fixed
-            if vals:
-                rec.write(vals)
+            source = rec.body_html or rec.body_arch or ""
+            if not source or _contains_qweb_directives(source):
+                # Dynamic QWeb templates are hardened per-recipient in _render_field after QWeb renders.
+                continue
+            fixed = fix_odoo_email_html_for_gmail(source)
+            if fixed != rec.body_html:
+                rec.write({"body_html": fixed})
                 updated += 1
         return {
             "type": "ir.actions.client",

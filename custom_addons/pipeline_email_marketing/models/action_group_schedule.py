@@ -4,7 +4,6 @@ from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
 from .imports import _get_or_create_list
-from .mailing import fix_odoo_email_html_for_gmail
 
 _logger = logging.getLogger(__name__)
 
@@ -303,12 +302,6 @@ class DripActionGroupSchedule(models.Model):
             mailing_vals["mail_server_id"] = mail_server.id
 
         new_mailing = template.copy(default=mailing_vals)
-        raw_html = new_mailing.body_html or new_mailing.body_arch or ""
-        if raw_html:
-            fixed_html = fix_odoo_email_html_for_gmail(raw_html)
-            if fixed_html != new_mailing.body_html:
-                new_mailing.write({"body_html": fixed_html})
-
         new_mailing.write({"mailing_domain": repr(self._get_recipient_domain())})
 
         # Transition through Odoo's standard launch/queue setup first so recipients & dates are valid

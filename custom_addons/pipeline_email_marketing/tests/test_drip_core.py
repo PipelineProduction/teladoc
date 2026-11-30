@@ -438,3 +438,53 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         sent_mailing = sched.execution_line_ids[:1].mailing_id
         self.assertEqual(sent_mailing.email_from, "Member Support <support@verified-domain.test>")
         self.assertEqual(sent_mailing.reply_to, "reply@verified-domain.test")
+
+    def test_qweb_sections_preserved_during_campaign_send_and_image_rewrite(self):
+        ActionGroup = self.env["drip.action.group"]
+        List = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        Wizard = self.env["drip.schedule.action.group.wizard"]
+
+        html_with_qweb = (
+            '<div>'
+            '<t t-if="(object.x_studio_aetna_language or \'\').strip().lower() == \'spanish\'">'
+            '<h2>Hola</h2><img src="/vhealth_email_marketing/static/src/img/email/instructions-1_es-v3.png"/>'
+            '</t>'
+            '<t t-else="">'
+            '<h2>Exclusive to Aetna International members</h2>'
+            '<img src="/vhealth_email_marketing/static/src/img/email/instructions-1_en.png"/>'
+            '</t>'
+            '</div>'
+        )
+        tmpl = Mailing.create({
+            "subject": "QWeb Preservation Test",
+            "is_template": True,
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "body_arch": html_with_qweb,
+            "body_html": html_with_qweb,
+        })
+        lst = List.create({"name": "QWeb Keep List"})
+        c = Contact.create({
+            "name": "English Member",
+            "email": "en@example.com",
+            "x_studio_aetna_language": "English",
+            "list_ids": [(4, lst.id)],
+        })
+        ag = ActionGroup.create({
+            "name": "QWeb Keep Group",
+            "step_ids": [
+                (0, 0, {"sequence": 10, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 0}),
+            ],
+        })
+        wiz = Wizard.create({"mailing_list_id": lst.id, "action_group_id": ag.id, "schedule_type": "now"})
+        act = wiz.action_schedule()
+        sched = self.env["drip.action.group.schedule"].browse(act["res_id"])
+        sent_mailing = sched.execution_line_ids[:1].mailing_id
+
+        self.assertIn("t-if=", sent_mailing.body_html or "")
+        self.assertIn("t-else=", sent_mailing.body_html or "")
+        rendered = sent_mailing._render_field("body_html", [c.id])[c.id]
+        self.assertIn("Exclusive to Aetna International members", rendered)
+        self.assertIn("/pipeline_email_marketing/static/src/img/email/instructions-1_en.png", rendered)
+        self.assertNotIn("/vhealth_email_marketing/", rendered)
