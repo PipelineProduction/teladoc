@@ -4,35 +4,30 @@ plan: 01
 type: execute
 completed: "2026-11-30"
 status: complete
-commit: 02094fb
-tags: [pipeline_email_marketing, multi-client, google-sheets, action-groups]
+commit: 664eb50
+tags: [pipeline_email_marketing, single-app, google-sheets, client-a-compat]
 ---
 
-# Quick Task 261130-him Summary: Global Pipeline Email marketing Core Addon & Configurable Google Sheets
+# Quick Task 261130-him Summary: Single Global App `Pipeline Email marketing` with Client A Compatibility
 
 ## What Was Built
 
-Created the brand-neutral global addon **`custom_addons/pipeline_email_marketing`** (`"Pipeline Email marketing"`) plus a reference extension addon **`custom_addons/client_custom_example`**, keeping `vhealth_email_marketing` untouched for Client A's live DB:
+Consolidated `custom_addons/` to a **single brand-neutral Odoo app (`pipeline_email_marketing` / "Pipeline Email marketing")** (commits `02094fb` and `664eb50`) after removing `vhealth_email_marketing` and `client_custom_example` from `custom_addons/`:
 
-1. **Brand-Neutral Multi-Client Core (`pipeline_email_marketing`)**:
-   - All models use neutral `drip.*` / `x_drip_*` identifiers (`drip.action.group`, `drip.action.group.step`, `drip.action.group.schedule`, `drip.mailing.list.rule`, `drip.product.mapping`, `drip.eligibility.import`, `drip.registration.import`, `drip.member.removal`, `drip.gsheet.*`) with zero `vHealth`, `AETNA`, `Teladoc`, or `x_studio_` strings.
-   - Replaces the 69 `x_studio_*` contact fields with clean member automation fields (`x_drip_*`) and a generic `"Member Automation"` tab on `mailing.contact`.
-
-2. **Configurable Google Sheet Connections (`Configuration -> Google Sheet Connections` & `Google Sheet Sync Rules`)**:
-   - Supports **Google Service Account API v4** (pure-Python `cryptography` RS256 JWT + `requests`, no extra `pip` dependencies) and **Apps Script Webhook URL** fallback.
-   - Lets any client connect any Spreadsheet URL/ID, click **Test Connection & Load Worksheets**, select any worksheet tab, **Load Headers from Sheet**, map columns to `mailing.contact` fields, and run **Push**, **Pull**, or **Bidirectional** sync manually or on cron.
-   - Rule-based **Pull Target Behavior** (`pull_target_mode`): **Upsert Mailing Contacts Directly**, **Create Eligibility Import Batch**, or **Create Registration Import Batch** (configurable per rule).
-
-3. **Data-Driven List Rebuild & Action Group Rules + Immediate Dispatch**:
-   - **Mailing List Rules (`drip.mailing.list.rule`)** & **Rebuild Mailing Lists** wizard replace hardcoded list names/domains and preserve `mailing.subscription` opt-outs.
-   - **Action Groups** support configurable `exclusion_domain` filters, `custom_interval_minutes` testing overrides, fixed `ValidationError` import, immediate synchronous dispatch via `action_send_mail()` + `process_email_queue()` for small/test batches (`<= 50` or `custom_interval_minutes > 0`), and a **Process Due Campaigns** catch-up button.
-
-4. **Client Extension Blueprint (`client_custom_example`)**:
-   - Shows how clients with unique requirements inherit `pipeline_email_marketing` models cleanly without modifying core.
+1. **Single App in Odoo Apps (`custom_addons/pipeline_email_marketing`):**
+   - Neutral `drip.*` models, `x_drip_*` contact fields, menus, and security groups with zero `vHealth` / `Aetna` / `Teladoc` / `x_studio_` labels in any UI views, manifest, data, or ACLs.
+2. **Client A Compatibility & Migration Support (`Configuration -> Setup Preset & Legacy Migration`):**
+   - [`DripSetupWizard`](file:///home/elsner/Documents/pipeline/teladoc/custom_addons/pipeline_email_marketing/wizard/setup_wizard.py) supports both:
+     - **Apply Configuration Preset:** Idempotently configures Live Contacts list rule, Registered Members list rule, Product/Cohort mappings & per-cohort list rules (with automatic cohort swapping via `sync_removals_on_import=True`), a 6-step Action Group workflow, and an optional Google Sheet Push rule.
+     - **Migrate Legacy Database Records:** Safely inspects PostgreSQL `information_schema` and copies any legacy `x_studio_*` contact fields, `x_product_number`, and `x_google_sheet_registr` records if present.
+   - [`imports.py`](file:///home/elsner/Documents/pipeline/teladoc/custom_addons/pipeline_email_marketing/models/imports.py) and [`member_removal.py`](file:///home/elsner/Documents/pipeline/teladoc/custom_addons/pipeline_email_marketing/wizard/member_removal.py) accept Client A's existing CSV column headers transparently alongside generic headers.
+3. **Configurable Google Sheet Connections (Push, Pull & Bidirectional):**
+   - **Configuration -> Google Sheet Connections** & **Google Sheet Sync Rules** ([`gsheet_connection.py`](file:///home/elsner/Documents/pipeline/teladoc/custom_addons/pipeline_email_marketing/models/gsheet_connection.py)) supporting Service Account API v4 (`cryptography` JWT + `requests`) and Apps Script Webhook fallback, worksheet discovery, header auto-loading, and rule-based Pull targets (`upsert_contacts`, `eligibility_batch`, `registration_batch`).
+4. **Immediate Send, Testing Interval & Catch-Up:**
+   - Synchronous dispatch (`action_send_mail()` + `process_email_queue()`) for small/test campaigns (`<= 50` recipients or `custom_interval_minutes > 0`), **Process Due Campaigns** catch-up button, and `ValidationError` import fix.
 
 ## Verification
 
-- Verified Python AST across `18` `.py` files in `pipeline_email_marketing` and `4` `.py` files in `client_custom_example`.
-- Verified XML syntax (`15` XML files, `59` record IDs / menu parent+action references), manifest data paths (`16` entries), and `ir.access.csv`.
-- Verified `BRAND_PURITY_OK`: zero occurrences of `vhealth`, `vhelth`, `aetna`, `teladoc`, or `x_studio_` in either new module.
-- Wrote Odoo `TransactionCase` suite in `tests/test_drip_core.py` (not run in this container because no Odoo/PostgreSQL runtime is installed locally).
+- Verified `custom_addons/` contains strictly `pipeline_email_marketing` (`19` `.py` files, `16` `.xml` files with `62` record IDs/menu links, `17` manifest data files, `48` ACL rows).
+- Verified `UI_BRAND_PURITY_OK`: zero occurrences of `vhealth`, `vhelth`, `aetna`, `teladoc`, or `x_studio_` in `views/`, `data/`, `security/`, or `__manifest__.py`.
+- Odoo `TransactionCase` suite in [`test_drip_core.py`](file:///home/elsner/Documents/pipeline/teladoc/custom_addons/pipeline_email_marketing/tests/test_drip_core.py) not executed locally (no Odoo/PostgreSQL runtime in container).

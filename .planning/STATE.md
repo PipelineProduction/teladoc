@@ -27,6 +27,6 @@
 | 261126-nz1 | Add Rebuild Mailing Lists action under Configuration menu with vHealth rules | 2026-11-26 | d76209d | [261126-nz1-add-rebuild-mailing-lists-action-under-c](./quick/261126-nz1-add-rebuild-mailing-lists-action-under-c/) |
 | 261127-jv2 | Fix Odoo Email Marketing editor editability for all vHealth templates | 2026-11-27 | 6b0c330 | [261127-jv2-fix-odoo-email-marketing-editor-editabil](./quick/261127-jv2-fix-odoo-email-marketing-editor-editabil/) |
 | 261127-mix | Add custom step delay minutes fields for launch email testing | 2026-11-27 | 69bb7b0 | [261127-mix-add-custom-step-delay-minutes-field-for-](./quick/261127-mix-add-custom-step-delay-minutes-field-for-/) |
-| 261130-him | Build global Pipeline Email marketing app and configurable Google Sheets sync | 2026-11-30 | 02094fb | [261130-him-build-global-pipeline-email-marketing-ap](./quick/261130-him-build-global-pipeline-email-marketing-ap/) |
+| 261130-him | Build global Pipeline Email marketing app and configurable Google Sheets sync | 2026-11-30 | 664eb50 | [261130-him-build-global-pipeline-email-marketing-ap](./quick/261130-him-build-global-pipeline-email-marketing-ap/) |
 
-Last activity: 2026-11-30 - Completed quick task 261130-him: Build global Pipeline Email marketing app and configurable Google Sheets sync
+Last activity: 2026-11-30 - Completed quick task 261130-him: Consolidated to single global Pipeline Email marketing app with Client A compatibility
