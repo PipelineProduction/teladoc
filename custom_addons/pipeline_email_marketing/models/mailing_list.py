@@ -19,6 +19,13 @@ class MailingList(models.Model):
         for rec in self:
             rec.drip_action_group_count = len(rec.drip_action_group_schedule_ids)
 
+    @api.model
+    def get_views(self, views, options=None):
+        """Auto-clean orphaned legacy views on mailing.list before parsing."""
+        if "vhealth_action_group_count" not in self._fields:
+            self.env["drip.setup.wizard"].sudo()._ensure_clean_legacy_views()
+        return super().get_views(views, options=options)
+
     def action_open_schedule_action_group_wizard(self):
         self.ensure_one()
         return {

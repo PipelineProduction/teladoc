@@ -1,7 +1,7 @@
 {
     "name": "Pipeline Email marketing",
     "summary": "Multi-Client Member Onboarding, Automated Drip Campaigns, Dynamic List Rules & Google Sheets Sync",
-    "version": "20.0.1.0.1",
+    "version": "20.0.1.0.2",
     "category": "Marketing/Email Marketing",
     "license": "LGPL-3",
     "author": "Pipeline Digital",

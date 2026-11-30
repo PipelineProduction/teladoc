@@ -338,3 +338,18 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         disabled = self.env["drip.setup.wizard"]._cleanup_orphaned_legacy_views()
         self.assertGreaterEqual(disabled, 1)
         self.assertFalse(broken_view.active)
+
+        # Verify get_views() auto-heals even when a new broken view appears before upgrade
+        broken_view_2 = self.env["ir.ui.view"].create({
+            "name": "studio.broken.legacy.contact.tree.2",
+            "model": "mailing.contact",
+            "inherit_id": base_tree.id,
+            "arch_db": (
+                '<xpath expr="//field[@name=\'email\']" position="after">'
+                '<field name="x_studio_vhealth_contact"/>'
+                "</xpath>"
+            ),
+            "active": True,
+        })
+        self.env["mailing.contact"].get_views([(False, "list"), (False, "form")])
+        self.assertFalse(broken_view_2.active)

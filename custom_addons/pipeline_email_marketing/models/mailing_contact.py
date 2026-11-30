@@ -1,8 +1,15 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class MailingContact(models.Model):
     _inherit = "mailing.contact"
+
+    @api.model
+    def get_views(self, views, options=None):
+        """Auto-clean orphaned legacy/Studio views before Odoo parses list/form arch."""
+        if "x_studio_vhealth_contact" not in self._fields:
+            self.env["drip.setup.wizard"].sudo()._ensure_clean_legacy_views()
+        return super().get_views(views, options=options)
 
     x_drip_first_name = fields.Char(string="First Name")
     x_drip_last_name = fields.Char(string="Last Name")

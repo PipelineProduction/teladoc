@@ -382,20 +382,13 @@ class DripSetupWizard(models.TransientModel):
     @api.model
     def _cleanup_orphaned_legacy_views(self):
         """Deactivate inherited views referencing undefined legacy fields (e.g. after switching apps)."""
+        if "mailing.contact" not in self.env or "x_studio_vhealth_contact" in self.env["mailing.contact"]._fields:
+            return 0
+
         View = self.env["ir.ui.view"].sudo()
         IMD = self.env["ir.model.data"].sudo()
         Cron = self.env["ir.cron"].sudo()
 
-        legacy_vhealth_installed = bool(
-            self.env["ir.module.module"].sudo().search_count([
-                ("name", "=", "vhealth_email_marketing"),
-                ("state", "=", "installed"),
-            ])
-        )
-        if legacy_vhealth_installed:
-            return 0
-
-        # Identify views owned by pipeline_email_marketing or mass_mailing so we never touch them
         safe_view_ids = set(
             IMD.search([
                 ("model", "=", "ir.ui.view"),
@@ -418,7 +411,6 @@ class DripSetupWizard(models.TransientModel):
             views = View.search([
                 ("model", "=", model_name),
                 ("active", "=", True),
-                ("inherit_id", "!=", False),
                 ("id", "not in", list(safe_view_ids)),
             ])
             for view in views:
@@ -426,8 +418,10 @@ class DripSetupWizard(models.TransientModel):
                     view.write({"active": False})
                     disabled += 1
                     continue
-                arch = view.arch_db or ""
-                referenced = set(re.findall(r'<field\b[^>]*\bname=["\']([a-zA-Z0-9_]+)["\']', arch))
+                arch = view.with_context(lang=None).arch_db or view.arch_db or ""
+                if isinstance(arch, dict):
+                    arch = " ".join(str(v) for v in arch.values())
+                referenced = set(re.findall(r'<field\b[^>]*\bname=["\']([a-zA-Z0-9_]+)["\']', str(arch)))
                 missing_legacy = [
                     fname for fname in referenced
                     if fname not in valid_fields and (fname.startswith("x_studio_") or "vhealth" in fname)
@@ -440,7 +434,6 @@ class DripSetupWizard(models.TransientModel):
                     view.write({"active": False})
                     disabled += 1
 
-        # Deactivate orphaned legacy crons if any remain from vhealth_email_marketing
         legacy_cron_ids = IMD.search([
             ("model", "=", "ir.cron"),
             ("module", "=", "vhealth_email_marketing"),
@@ -448,4 +441,29 @@ class DripSetupWizard(models.TransientModel):
         if legacy_cron_ids:
             Cron.browse(legacy_cron_ids).exists().write({"active": False})
 
+        if disabled:
+            if hasattr(self.env.registry, "clear_cache"):
+                self.env.registry.clear_cache()
+            elif hasattr(self.env.registry, "clear_all_caches"):
+                self.env.registry.clear_all_caches()
+            self.env.invalidate_all()
+
         return disabled
+
+    @api.model
+    def _ensure_clean_legacy_views(self):
+        """Fast guard run before view load; cleans orphaned legacy views only when detected."""
+        self.env.cr.execute(
+            """
+            SELECT 1
+              FROM ir_ui_view
+             WHERE active = true
+               AND model IN ('mailing.contact', 'mailing.list', 'mailing.mailing')
+               AND (arch_db::text ILIKE %s OR arch_db::text ILIKE %s)
+             LIMIT 1
+            """,
+            ("%x_studio_%", "%vhealth%"),
+        )
+        if self.env.cr.fetchone():
+            return self._cleanup_orphaned_legacy_views()
+        return 0
