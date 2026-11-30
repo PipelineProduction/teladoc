@@ -541,3 +541,9 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertNotIn('<td style="background-color: #7C3F96; padding-left: 20px; padding-right: 20px; font-family: Arial, Helvetica, sans-serif; vertical-align: top; width: 50%;"', converted)
         self.assertIn('<td width="50%" style="width: 50%;">Left</td>', converted)
         self.assertIn('<td width="50%" style="width: 50%;">Right</td>', converted)
+
+        with_tracking = arch + '<img src="https://example.com/mail/track/1" width="1" height="1"/>'
+        converted_tracked = fix_odoo_email_html_for_gmail(with_tracking)
+        self.assertIn("vh-container", converted_tracked)
+        self.assertNotIn("<section", converted_tracked.lower())
+        self.assertIn("https://example.com/mail/track/1", converted_tracked)

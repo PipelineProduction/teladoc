@@ -123,9 +123,39 @@ def _merge_inline_style(existing, additions):
     return (base + " " + " ".join(extra_parts)).strip()
 
 
+_DESIGN_ELEMENT_STYLE_RE = re.compile(
+    r"""<style\b[^>]*\bid\s*=\s*["']design-element["'][^>]*>.*?</style>""",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_RELATIVE_STATIC_SRC_RE = re.compile(
+    r"""(\bsrc\s*=\s*)(["'])(/pipeline_email_marketing/static/[^"']+)(\2)""",
+    re.IGNORECASE,
+)
+
+
 def _harden_gmail_inline_styles(html):
     if not html:
         return html
+
+    class_style_rules = {
+        "bg-o-color-5": "background-color: #363C44; color: #FFFFFF;",
+        "text-o-color-3": "color: #FFFFFF;",
+        "text-o-color-4": "color: #FFFFFF;",
+        "border": "border: 1px solid #DEE2E6; box-sizing: border-box;",
+        "row": "margin-left: 0; margin-right: 0;",
+        "pt40": "padding-top: 40px;",
+        "pb40": "padding-bottom: 40px;",
+        "pt32": "padding-top: 32px;",
+        "pb32": "padding-bottom: 32px;",
+        "pt16": "padding-top: 16px;",
+        "pb16": "padding-bottom: 16px;",
+        "pb24": "padding-bottom: 24px;",
+        "pb4": "padding-bottom: 4px;",
+        "py-4": "padding-top: 16px; padding-bottom: 16px;",
+        "pt0": "padding-top: 0;",
+        "pb0": "padding-bottom: 0;",
+    }
 
     def _process_tag(match):
         tag = match.group(0)
@@ -133,15 +163,31 @@ def _harden_gmail_inline_styles(html):
         if not tag_m:
             return tag
         tag_name = tag_m.group(1).lower()
-        style = _get_attr(tag, "style") or ""
-        cls = (_get_attr(tag, "class") or "").lower()
+        if tag_name in ("t", "style", "script"):
+            return tag
+        raw_style = _get_attr(tag, "style") or ""
+        style = re.sub(r"\bbackground(?:-color)?\s*:\s*red\s*;?", "", raw_style, flags=re.IGNORECASE).strip()
+        cls_raw = _get_attr(tag, "class") or ""
+        classes = cls_raw.split()
+        cls_lower = cls_raw.lower()
         additions = []
 
-        if "o_mail_col_container" in cls or "col-lg-" in cls or "col-md-" in cls:
-            if "vh-stack-col" not in cls:
-                tag = _set_attr(tag, "class", f"{_get_attr(tag, 'class') or ''} vh-stack-col".strip())
-        if tag_name == "a" and ("btn-primary" in cls or "btn-fill-primary" in cls):
-            additions.append("color: #FFFFFF;")
+        for c in classes:
+            if c in class_style_rules:
+                additions.append(class_style_rules[c])
+
+        if "o_mail_col_container" in cls_lower or "col-lg-" in cls_lower or "col-md-" in cls_lower:
+            if "vh-stack-col" not in cls_lower:
+                tag = _set_attr(tag, "class", f"{cls_raw} vh-stack-col".strip())
+        if tag_name == "a" and ("btn-primary" in cls_lower or "btn-fill-primary" in cls_lower):
+            additions.append(
+                "display: inline-block; background-color: #7C3F96; color: #FFFFFF; "
+                "border: 1px solid #7C3F96; border-radius: 50px; padding: 12px 28px; "
+                "font-family: Arial, Helvetica, sans-serif; font-size: 18px; font-weight: bold; "
+                "text-decoration: none; line-height: 1.4;"
+            )
+        if tag_name == "hr":
+            additions.append("border: 0; border-top: 1px solid #212529; width: 100%; margin: 16px 0;")
         if tag_name == "img":
             src = (_get_attr(tag, "src") or "").lower()
             matched_width = None
@@ -159,6 +205,8 @@ def _harden_gmail_inline_styles(html):
         if additions:
             merged = _merge_inline_style(style, " ".join(additions))
             tag = _set_attr(tag, "style", merged)
+        elif style != raw_style:
+            tag = _set_attr(tag, "style", style)
         return tag
 
     return re.sub(r"<(?!/|!)[a-zA-Z][^>]*>", _process_tag, html)
@@ -211,6 +259,31 @@ def _propagate_colgroup_widths(html):
     return token_re.sub(_on_token, html)
 
 
+def _find_matching_layout_close_span(html, start_pos):
+    """Find the span of the 4 closing </div> tags ending o_mail_wrapper_td/row/o_mail_wrapper/o_layout."""
+    div_re = re.compile(r"<div\b[^>]*>|</div>", re.IGNORECASE)
+    depth = 4  # o_layout, o_mail_wrapper, row, o_mail_wrapper_td already opened before start_pos
+    close_positions = []
+    for m in div_re.finditer(html, start_pos):
+        if m.group(0).lower().startswith("</div"):
+            depth -= 1
+            if depth >= 0:
+                close_positions.append((depth, m.start(), m.end()))
+            if depth == 0:
+                break
+        else:
+            depth += 1
+    if depth != 0 or len(close_positions) < 4:
+        return None
+    tail_four = close_positions[-4:]
+    # Confirm last 4 closes bring depth sequentially 3 -> 2 -> 1 -> 0 with only whitespace between them
+    for idx in range(3):
+        between = html[tail_four[idx][2]:tail_four[idx + 1][1]]
+        if between.strip():
+            return None
+    return tail_four[0][1], tail_four[3][2]
+
+
 def _convert_o_layout_sections_to_gmail_table(html):
     """Wrap Odoo o_layout / o_mail_wrapper sections inside a centered 600px Gmail-safe table."""
     if not html or ("o_mail_wrapper" not in html and "<section" not in html.lower()):
@@ -224,8 +297,11 @@ def _convert_o_layout_sections_to_gmail_table(html):
         r"""<div\b[^>]*class\s*=\s*["'][^"']*\bo_mail_wrapper_td\b[^"']*["'][^>]*>""",
         re.IGNORECASE | re.DOTALL,
     )
-    close_wrapper_re = re.compile(r"""</div>\s*</div>\s*</div>\s*</div>\s*$""", re.IGNORECASE | re.DOTALL)
-    if not open_wrapper_re.search(html) or not close_wrapper_re.search(html):
+    open_m = open_wrapper_re.search(html)
+    if not open_m:
+        return html
+    close_span = _find_matching_layout_close_span(html, open_m.end())
+    if not close_span:
         return html
 
     table_open = (
@@ -243,16 +319,20 @@ def _convert_o_layout_sections_to_gmail_table(html):
         'style="width: 100%; max-width: 600px; margin: 0 auto; background-color: #FFFFFF; border-collapse: collapse; font-family: Arial, Helvetica, sans-serif;">'
         '<tbody>'
     )
-    html = open_wrapper_re.sub(table_open, html, count=1)
-    html = close_wrapper_re.sub('</tbody></table></td></tr></tbody></table></div>', html, count=1)
+    table_close = '</tbody></table></td></tr></tbody></table></div>'
+    inner_body = html[open_m.end():close_span[0]]
+    html = html[:open_m.start()] + table_open + inner_body + table_close + html[close_span[1]:]
 
     section_re = re.compile(r"<section\b([^>]*)>(.*?)</section>", re.IGNORECASE | re.DOTALL)
 
     def _section_to_row(m):
         attrs, inner = m.group(1), m.group(2)
-        style = _get_attr(f"<section{attrs}>", "style") or ""
+        tag = f"<section{attrs}>"
+        style = _get_attr(tag, "style") or ""
+        snippet = (_get_attr(tag, "data-snippet") or "").lower()
+        default_pad = "padding: 10px 0 16px 0;" if snippet == "s_image_card" else "padding-left: 20px; padding-right: 20px;"
         if "padding-left" not in style.lower() and "padding:" not in style.lower():
-            style = _merge_inline_style(style, "padding-left: 20px; padding-right: 20px;")
+            style = _merge_inline_style(style, default_pad)
         style = _merge_inline_style(style, "font-family: Arial, Helvetica, sans-serif; vertical-align: top;")
         return f'<tr><td style="{style.replace(chr(34), "&quot;")}">{inner}</td></tr>'
 
@@ -270,6 +350,7 @@ def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
     html = rewrite_email_image_urls(html)
+    html = _DESIGN_ELEMENT_STYLE_RE.sub("", html)
     html = _convert_o_layout_sections_to_gmail_table(html)
     html = _propagate_colgroup_widths(html)
     html = _harden_gmail_inline_styles(html)
@@ -316,9 +397,20 @@ class MailingMailing(models.Model):
         # invokes Odoo HTML sanitization and strips <t t-if>/<t t-else> blocks.
         res = super()._render_field(field, res_ids, *args, **kwargs)
         if field == "body_html" and isinstance(res, dict):
+            base_url = ""
+            try:
+                ICP = self.env["ir.config_parameter"].sudo()
+                raw_base = (ICP.get_param("web.base.url") or "").strip().rstrip("/")
+                if raw_base.startswith(("http://", "https://")) and "localhost" not in raw_base and "127.0.0.1" not in raw_base:
+                    base_url = raw_base
+            except Exception:
+                base_url = ""
             for rec_id, val in list(res.items()):
                 if isinstance(val, str):
-                    res[rec_id] = fix_odoo_email_html_for_gmail(val)
+                    hardened = fix_odoo_email_html_for_gmail(val)
+                    if base_url and ('"/pipeline_email_marketing/static/' in hardened or "'/pipeline_email_marketing/static/" in hardened):
+                        hardened = _RELATIVE_STATIC_SRC_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{base_url}{m.group(3)}{m.group(4)}", hardened)
+                    res[rec_id] = hardened
         return res
 
     def action_fix_gmail_layout(self):
