@@ -37,6 +37,8 @@
                             <field name="code"/>
                             <field name="sequence"/>
                             <field name="active"/>
+                            <field name="default_email_from" placeholder="Member Support &lt;info@yourdomain.com&gt;"/>
+                            <field name="default_reply_to" placeholder="support@yourdomain.com"/>
                         </group>
                         <group string="Recipient Filtering">
                             <field name="exclude_registered"/>

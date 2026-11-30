@@ -270,13 +270,19 @@ class DripActionGroupSchedule(models.Model):
         mail_server = template.mail_server_id or self.env["ir.mail_server"].sudo().search([("active", "=", True)], order="sequence", limit=1)
 
         email_from = (
-            (template.email_from and template.email_from.strip())
+            (self.action_group_id.default_email_from and self.action_group_id.default_email_from.strip())
+            or (template.email_from and template.email_from.strip())
             or (mail_server and mail_server.from_filter and "@" in mail_server.from_filter and mail_server.from_filter.strip())
             or (self.env.user and self.env.user.email_formatted)
             or (self.env.user and self.env.user.email)
             or (self.env.company and self.env.company.email_formatted)
             or (self.env.company and self.env.company.email)
             or "noreply@example.com"
+        )
+        reply_to = (
+            (self.action_group_id.default_reply_to and self.action_group_id.default_reply_to.strip())
+            or template.reply_to
+            or email_from
         )
 
         mailing_vals = {
@@ -290,7 +296,7 @@ class DripActionGroupSchedule(models.Model):
             "drip_step_number": cycle_number,
             "schedule_type": "now",
             "schedule_date": False,
-            "reply_to": template.reply_to or email_from,
+            "reply_to": reply_to,
             "reply_to_mode": template.reply_to_mode or "new",
         }
         if mail_server:

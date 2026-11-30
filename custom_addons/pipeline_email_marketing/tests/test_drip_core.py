@@ -407,3 +407,34 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         hardened = fix_odoo_email_html_for_gmail(raw)
         self.assertIn('width="600"', hardened)
         self.assertIn('width="274"', hardened)
+
+    def test_action_group_default_sender_override(self):
+        ActionGroup = self.env["drip.action.group"]
+        List = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        Wizard = self.env["drip.schedule.action.group.wizard"]
+
+        tmpl = Mailing.create({
+            "subject": "Sender Override Test",
+            "is_template": True,
+            "email_from": "admin@example.com",
+            "body_html": "<p>Test</p>",
+            "body_arch": "<p>Test</p>",
+        })
+        lst = List.create({"name": "Sender Test List"})
+        Contact.create({"name": "Test", "email": "rec@example.com", "list_ids": [(4, lst.id)]})
+        ag = ActionGroup.create({
+            "name": "Verified Sender Group",
+            "default_email_from": "Member Support <support@verified-domain.test>",
+            "default_reply_to": "reply@verified-domain.test",
+            "step_ids": [
+                (0, 0, {"sequence": 10, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 0}),
+            ],
+        })
+        wiz = Wizard.create({"mailing_list_id": lst.id, "action_group_id": ag.id, "schedule_type": "now"})
+        act = wiz.action_schedule()
+        sched = self.env["drip.action.group.schedule"].browse(act["res_id"])
+        sent_mailing = sched.execution_line_ids[:1].mailing_id
+        self.assertEqual(sent_mailing.email_from, "Member Support <support@verified-domain.test>")
+        self.assertEqual(sent_mailing.reply_to, "reply@verified-domain.test")

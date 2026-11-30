@@ -32,6 +32,14 @@ class DripActionGroup(models.Model):
         default="[('x_studio_app_registered', '!=', 'Yes')]",
         help="Additional Odoo domain applied to recipients when Apply Exclusion Filter is enabled (e.g. [('x_studio_app_registered', '!=', 'Yes')]).",
     )
+    default_email_from = fields.Char(
+        string="Default Email From",
+        help="Optional verified sender address (e.g. 'Member Support <info@yourdomain.com>'). Overrides generic template/user defaults when set.",
+    )
+    default_reply_to = fields.Char(
+        string="Default Reply-To",
+        help="Optional Reply-To address used on mailings created by this Action Group.",
+    )
 
     step_ids = fields.One2many("drip.action.group.step", "action_group_id", string="Action Steps", copy=True)
     step_count = fields.Integer(string="Steps", compute="_compute_step_count")
