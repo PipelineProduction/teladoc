@@ -321,3 +321,20 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         rem.action_process_removal()
         self.assertEqual(rem.removed_contacts, 1)
         self.assertFalse(c.x_drip_is_active_member)
+
+    def test_cleanup_orphaned_legacy_views_deactivates_broken_studio_view(self):
+        base_tree = self.env.ref("mass_mailing.mailing_contact_view_tree")
+        broken_view = self.env["ir.ui.view"].create({
+            "name": "studio.broken.legacy.contact.tree",
+            "model": "mailing.contact",
+            "inherit_id": base_tree.id,
+            "arch_db": (
+                '<xpath expr="//field[@name=\'email\']" position="after">'
+                '<field name="x_studio_vhealth_contact"/>'
+                "</xpath>"
+            ),
+            "active": True,
+        })
+        disabled = self.env["drip.setup.wizard"]._cleanup_orphaned_legacy_views()
+        self.assertGreaterEqual(disabled, 1)
+        self.assertFalse(broken_view.active)

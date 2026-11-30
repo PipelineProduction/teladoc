@@ -1,4 +1,5 @@
 import logging
+import re
 from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
@@ -359,6 +360,10 @@ class DripSetupWizard(models.TransientModel):
             self.action_apply_standard_config()
             notes.append("Applied starter Mailing List Rules and Action Group")
 
+        disabled_views = self._cleanup_orphaned_legacy_views()
+        if disabled_views:
+            notes.append(f"Deactivated {disabled_views} orphaned legacy view(s)")
+
         if not notes:
             notes.append("No legacy tables/records required migration.")
 
@@ -373,3 +378,74 @@ class DripSetupWizard(models.TransientModel):
             "view_mode": "form",
             "target": "new",
         }
+
+    @api.model
+    def _cleanup_orphaned_legacy_views(self):
+        """Deactivate inherited views referencing undefined legacy fields (e.g. after switching apps)."""
+        View = self.env["ir.ui.view"].sudo()
+        IMD = self.env["ir.model.data"].sudo()
+        Cron = self.env["ir.cron"].sudo()
+
+        legacy_vhealth_installed = bool(
+            self.env["ir.module.module"].sudo().search_count([
+                ("name", "=", "vhealth_email_marketing"),
+                ("state", "=", "installed"),
+            ])
+        )
+        if legacy_vhealth_installed:
+            return 0
+
+        # Identify views owned by pipeline_email_marketing or mass_mailing so we never touch them
+        safe_view_ids = set(
+            IMD.search([
+                ("model", "=", "ir.ui.view"),
+                ("module", "in", ("pipeline_email_marketing", "mass_mailing", "base", "mail", "web")),
+            ]).mapped("res_id")
+        )
+        legacy_view_ids = set(
+            IMD.search([
+                ("model", "=", "ir.ui.view"),
+                ("module", "=", "vhealth_email_marketing"),
+            ]).mapped("res_id")
+        )
+
+        disabled = 0
+        target_models = ("mailing.contact", "mailing.list", "mailing.mailing")
+        for model_name in target_models:
+            if model_name not in self.env:
+                continue
+            valid_fields = set(self.env[model_name]._fields.keys())
+            views = View.search([
+                ("model", "=", model_name),
+                ("active", "=", True),
+                ("inherit_id", "!=", False),
+                ("id", "not in", list(safe_view_ids)),
+            ])
+            for view in views:
+                if view.id in legacy_view_ids:
+                    view.write({"active": False})
+                    disabled += 1
+                    continue
+                arch = view.arch_db or ""
+                referenced = set(re.findall(r'<field\b[^>]*\bname=["\']([a-zA-Z0-9_]+)["\']', arch))
+                missing_legacy = [
+                    fname for fname in referenced
+                    if fname not in valid_fields and (fname.startswith("x_studio_") or "vhealth" in fname)
+                ]
+                if missing_legacy:
+                    _logger.warning(
+                        "Deactivating orphaned view '%s' (ID %s) on %s referencing undefined field(s): %s",
+                        view.name, view.id, model_name, ", ".join(missing_legacy),
+                    )
+                    view.write({"active": False})
+                    disabled += 1
+
+        # Deactivate orphaned legacy crons if any remain from vhealth_email_marketing
+        legacy_cron_ids = IMD.search([
+            ("model", "=", "ir.cron"),
+            ("module", "=", "vhealth_email_marketing"),
+        ]).mapped("res_id")
+        if legacy_cron_ids:
+            Cron.browse(legacy_cron_ids).exists().write({"active": False})
+
+        return disabled

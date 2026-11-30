@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <function model="drip.setup.wizard" name="_cleanup_orphaned_legacy_views"/>
+</odoo>
