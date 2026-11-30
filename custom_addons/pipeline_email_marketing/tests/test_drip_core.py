@@ -353,3 +353,20 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         self.env["mailing.contact"].get_views([(False, "list"), (False, "form")])
         self.assertFalse(broken_view_2.active)
+
+    def test_restored_custom_fields_and_display_labels(self):
+        Contact = self.env["mailing.contact"]
+        self.assertEqual(Contact._fields["x_drip_is_active_member"].string, "Program Contact")
+        self.assertEqual(Contact._fields["x_drip_member_status"].string, "AETNA Member Status")
+        self.assertEqual(Contact._fields["x_drip_cohort_group"].string, "Cohort Group")
+        self.assertEqual(Contact._fields["x_drip_language"].string, "Aetna Language")
+        self.assertEqual(Contact._fields["x_drip_access_code"].string, "Aetna - Access Code")
+        self.assertEqual(Contact._fields["x_drip_app_registered"].string, "App - Registered")
+        self.assertEqual(Contact._fields["x_drip_unique_registered"].string, "App - UNIQUE Registered")
+        self.assertEqual(Contact._fields["x_drip_location_qualified"].string, "Location US or Canada?")
+        self.assertEqual(Contact._fields["x_drip_check_for_engagement"].string, "Check for engagement")
+        self.assertIn("x_drip_family_invite_form_url", Contact._fields)
+        self.assertIn("x_drip_dependent_email", Contact._fields)
+        self.assertIn("x_drip_is_group_talent_trust", Contact._fields)
+        self.assertIn("x_drip_vhealth90", Contact._fields)
+        self.assertIn("x_drip_aetna_consultation", Contact._fields)
