@@ -165,39 +165,50 @@ def _harden_gmail_inline_styles(html):
 
 
 def _propagate_colgroup_widths(html):
-    table_re = re.compile(r"(<table\b[^>]*>.*?</table>)", re.IGNORECASE | re.DOTALL)
+    """Apply <colgroup> column widths only to direct <td> cells of each owning <table>, never across nested tables."""
+    if not html or "<colgroup" not in html.lower():
+        return html
 
-    def _fix_table(match):
-        tbl = match.group(1)
-        cg_m = re.search(r"<colgroup\b[^>]*>(.*?)</colgroup>", tbl, re.IGNORECASE | re.DOTALL)
-        if not cg_m:
-            return tbl
-        col_widths = re.findall(r"""width\s*:\s*([0-9.]+%)""", cg_m.group(1), re.IGNORECASE)
-        if not col_widths:
-            return tbl
-        tr_re = re.compile(r"(<tr\b[^>]*>)(.*?)(</tr>)", re.IGNORECASE | re.DOTALL)
+    token_re = re.compile(
+        r"<table\b[^>]*>|</table>|<colgroup\b[^>]*>.*?</colgroup>|<tr\b[^>]*>|<td\b[^>]*>",
+        re.IGNORECASE | re.DOTALL,
+    )
+    stack = []
 
-        def _fix_tr(tr_m):
-            tr_open, tr_body, tr_close = tr_m.group(1), tr_m.group(2), tr_m.group(3)
-            idx = 0
+    def _on_token(match):
+        tok = match.group(0)
+        low = tok.lstrip("<").lower()
+        if low.startswith("table"):
+            stack.append({"col_widths": None, "col_idx": 0})
+            return tok
+        if low.startswith("/table"):
+            if stack:
+                stack.pop()
+            return tok
+        if low.startswith("colgroup"):
+            if stack:
+                widths = re.findall(r"""width\s*:\s*([0-9.]+%)""", tok, re.IGNORECASE)
+                stack[-1]["col_widths"] = widths or None
+            return tok
+        if low.startswith("tr"):
+            if stack:
+                stack[-1]["col_idx"] = 0
+            return tok
+        if low.startswith("td"):
+            if stack and stack[-1]["col_widths"]:
+                widths = stack[-1]["col_widths"]
+                idx = stack[-1]["col_idx"]
+                stack[-1]["col_idx"] += 1
+                if idx < len(widths):
+                    w = widths[idx]
+                    if not _get_attr(tok, "width"):
+                        tok = _set_attr(tok, "width", w)
+                    style = _get_attr(tok, "style") or ""
+                    tok = _set_attr(tok, "style", _merge_inline_style(style, f"width: {w};"))
+            return tok
+        return tok
 
-            def _fix_td(td_m):
-                nonlocal idx
-                td_tag = td_m.group(0)
-                if idx < len(col_widths):
-                    w = col_widths[idx]
-                    if not _get_attr(td_tag, "width"):
-                        td_tag = _set_attr(td_tag, "width", w)
-                    style = _get_attr(td_tag, "style") or ""
-                    td_tag = _set_attr(td_tag, "style", _merge_inline_style(style, f"width: {w};"))
-                idx += 1
-                return td_tag
-
-            return tr_open + re.sub(r"<td\b[^>]*>", _fix_td, tr_body, flags=re.IGNORECASE) + tr_close
-
-        return tr_re.sub(_fix_tr, tbl)
-
-    return table_re.sub(_fix_table, html)
+    return token_re.sub(_on_token, html)
 
 
 def _convert_o_layout_sections_to_gmail_table(html):

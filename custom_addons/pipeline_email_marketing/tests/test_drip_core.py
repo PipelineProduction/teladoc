@@ -525,3 +525,19 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         converted = fix_odoo_email_html_for_gmail(arch)
         self.assertIn("vh-container", converted)
         self.assertIn("color: #FFFFFF;", converted)
+
+    def test_colgroup_width_propagation_does_not_leak_to_outer_table(self):
+        from ..models.mailing import fix_odoo_email_html_for_gmail
+
+        arch = (
+            '<div class="o_layout"><div class="container o_mail_wrapper"><div class="row"><div class="col o_mail_wrapper_td">'
+            '<section style="background-color: #7C3F96;"><p>Banner</p></section>'
+            '<section><table><colgroup><col style="width: 50%;"/><col style="width: 50%;"/></colgroup>'
+            '<tbody><tr><td>Left</td><td>Right</td></tr></tbody></table></section>'
+            '</div></div></div></div>'
+        )
+        converted = fix_odoo_email_html_for_gmail(arch)
+        self.assertNotIn('<td align="center" style="padding: 16px 8px; vertical-align: top; width: 50%;"', converted)
+        self.assertNotIn('<td style="background-color: #7C3F96; padding-left: 20px; padding-right: 20px; font-family: Arial, Helvetica, sans-serif; vertical-align: top; width: 50%;"', converted)
+        self.assertIn('<td width="50%" style="width: 50%;">Left</td>', converted)
+        self.assertIn('<td width="50%" style="width: 50%;">Right</td>', converted)
