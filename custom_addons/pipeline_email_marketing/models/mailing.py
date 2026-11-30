@@ -346,6 +346,36 @@ def _contains_qweb_directives(html):
     return bool(isinstance(html, str) and _QWEB_DIRECTIVE_RE.search(html))
 
 
+def _body_html_needs_clean_rebuild(body_arch, body_html):
+    """Return True when body_arch has editable o_layout/<section> markup and body_html has Odoo ToInline bloat or stripped QWeb."""
+    if not body_arch or not ("o_mail_wrapper" in body_arch or "<section" in body_arch.lower()):
+        return False
+    if not body_html:
+        return True
+    lower_html = body_html.lower()
+    if any(
+        marker in lower_html
+        for marker in ("design-element", "o_stacking_wrapper", "1320px", "o_converted_col", "<section")
+    ):
+        return True
+    if "t-if=" in body_arch.lower() and "t-if=" not in lower_html:
+        return True
+    return False
+
+
+def _rebuild_clean_body_html_sql(env, rec):
+    """Rebuild Gmail-safe QWeb body_html from body_arch via SQL so fields.Html sanitization cannot strip <t> tags."""
+    rebuilt = fix_odoo_email_html_for_gmail(rec.body_arch)
+    if rebuilt and rebuilt != rec.body_html:
+        env.cr.execute(
+            "UPDATE mailing_mailing SET body_html = %s WHERE id = %s",
+            (rebuilt, rec.id),
+        )
+        rec.invalidate_recordset(["body_html"])
+        return True
+    return False
+
+
 def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
@@ -393,7 +423,16 @@ class MailingMailing(models.Model):
                         c.write({"x_studio_aetna_language": normalize_aetna_language(c.x_studio_aetna_language)})
             except Exception:
                 pass
-        # Never write body_arch/body_html before QWeb evaluation: writing body_html via ORM
+        # Replace Odoo WYSIWYG ToInline bloat (design-element in body, max-width:1320px, o_stacking_wrapper)
+        # or stripped QWeb in body_html using clean Gmail-table conversion of body_arch via SQL before rendering.
+        if field == "body_html" and not getattr(self.env.cr, "readonly", False):
+            for rec in self:
+                try:
+                    if _body_html_needs_clean_rebuild(rec.body_arch, rec.body_html):
+                        _rebuild_clean_body_html_sql(self.env, rec)
+                except Exception:
+                    pass
+        # Never write body_arch/body_html via ORM before QWeb evaluation: writing body_html via ORM
         # invokes Odoo HTML sanitization and strips <t t-if>/<t t-else> blocks.
         res = super()._render_field(field, res_ids, *args, **kwargs)
         if field == "body_html" and isinstance(res, dict):

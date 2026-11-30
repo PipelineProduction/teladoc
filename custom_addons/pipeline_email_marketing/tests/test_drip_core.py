@@ -547,3 +547,40 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertIn("vh-container", converted_tracked)
         self.assertNotIn("<section", converted_tracked.lower())
         self.assertIn("https://example.com/mail/track/1", converted_tracked)
+
+    def test_toinline_bloat_rebuilt_from_body_arch_before_render(self):
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        c = Contact.create({
+            "name": "Maria",
+            "email": "maria.bloat@example.com",
+            "x_studio_aetna_language": "Spanish",
+        })
+        clean_arch = (
+            '<div class="o_layout">'
+            '<style id="design-element">.o_layout { color: var(--text-color); }</style>'
+            '<div class="container o_mail_wrapper"><div class="row"><div class="col o_mail_wrapper_td">'
+            '<section style="background-color: #7C3F96;"><t t-if="object.x_studio_aetna_language == \'Spanish\'"><h2>Hola</h2></t></section>'
+            '</div></div></div></div>'
+        )
+        bloated_html = (
+            '<table class="o_layout"><tbody><tr><td>'
+            '<style id="design-element">.o_layout { color: var(--text-color); }</style>'
+            '<div class="o_stacking_wrapper"><table style="max-width:1320px;"><tr><td>'
+            '<t t-if="object.x_studio_aetna_language == \'Spanish\'"><h2>Hola</h2></t>'
+            '</td></tr></table></div></td></tr></tbody></table>'
+        )
+        m = Mailing.create({
+            "subject": "ToInline Rebuild Test",
+            "is_template": True,
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "body_arch": clean_arch,
+            "body_html": bloated_html,
+        })
+        rendered = m._render_field("body_html", [c.id])[c.id]
+        self.assertIn("Hola", rendered)
+        self.assertIn("vh-container", rendered)
+        self.assertNotIn("design-element", rendered)
+        self.assertNotIn("o_stacking_wrapper", rendered)
+        self.assertNotIn("1320px", rendered)
+        self.assertIn("design-element", m.body_arch)

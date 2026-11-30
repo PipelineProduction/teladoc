@@ -4,7 +4,11 @@ from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from ..models.imports import _get_or_create_list
-from ..models.mailing import _contains_qweb_directives
+from ..models.mailing import (
+    _body_html_needs_clean_rebuild,
+    _contains_qweb_directives,
+    _rebuild_clean_body_html_sql,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -463,22 +467,23 @@ class DripSetupWizard(models.TransientModel):
                 """
             )
 
-        # Heal any mailing where earlier ORM HTML sanitization stripped QWeb <t> blocks from body_html
-        # while body_arch still preserves the original QWeb template. Update via SQL to bypass sanitize=True.
+        # Rebuild clean Gmail-safe QWeb body_html from body_arch via SQL (bypasses fields.Html sanitization)
+        # whenever body_html contains Odoo ToInline bloat (design-element/1320px/o_stacking_wrapper) or stripped <t> blocks.
         if "mailing.mailing" in self.env:
-            arch_qweb_mailings = self.env["mailing.mailing"].sudo().search([
+            arch_mailings = self.env["mailing.mailing"].sudo().search([
                 ("body_arch", "!=", False),
-                "|", "|",
+                "|", "|", "|",
                 ("body_arch", "ilike", "t-if="),
-                ("body_arch", "ilike", "t-else="),
+                ("body_arch", "ilike", "o_mail_wrapper"),
+                ("body_arch", "ilike", "<section"),
                 ("body_arch", "ilike", "t-out="),
             ])
             restored = 0
-            for m in arch_qweb_mailings:
-                arch_lower = (m.body_arch or "").lower()
-                html_lower = (m.body_html or "").lower()
-                missing_conditional = "t-if=" in arch_lower and "t-if=" not in html_lower
-                if missing_conditional or (_contains_qweb_directives(m.body_arch) and not _contains_qweb_directives(m.body_html)):
+            for m in arch_mailings:
+                if _body_html_needs_clean_rebuild(m.body_arch, m.body_html):
+                    if _rebuild_clean_body_html_sql(self.env, m):
+                        restored += 1
+                elif _contains_qweb_directives(m.body_arch) and not _contains_qweb_directives(m.body_html):
                     self.env.cr.execute(
                         "UPDATE mailing_mailing SET body_html = %s WHERE id = %s",
                         (m.body_arch, m.id),
@@ -486,7 +491,7 @@ class DripSetupWizard(models.TransientModel):
                     m.invalidate_recordset(["body_html"])
                     restored += 1
             if restored:
-                _logger.info("Restored QWeb body_html from body_arch on %d mailing record(s).", restored)
+                _logger.info("Rebuilt clean QWeb Gmail body_html from body_arch on %d mailing record(s).", restored)
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):
