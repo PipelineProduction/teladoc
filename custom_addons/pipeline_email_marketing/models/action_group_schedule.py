@@ -1,4 +1,5 @@
 import logging
+import threading
 from datetime import timedelta
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError, ValidationError
@@ -453,15 +454,36 @@ class DripActionGroupSchedule(models.Model):
     def _cron_process_scheduled_action_groups(self):
         now = fields.Datetime.now()
         due_campaigns = self.search([("state", "=", "running"), ("next_execution_date", "<=", now)])
+        in_test = bool(
+            (hasattr(self.env.registry, "in_test_mode") and self.env.registry.in_test_mode())
+            or getattr(threading.current_thread(), "testing", False)
+        )
         processed = 0
         for campaign in due_campaigns:
+            if in_test:
+                try:
+                    with self.env.cr.savepoint():
+                        campaign._run_next_step()
+                    processed += 1
+                except Exception as exc:
+                    _logger.exception("Action group schedule %s failed: %s", campaign.name, exc)
+                    campaign._log(_("CRON ERROR on step execution: %s") % str(exc))
+                continue
+
+            # Production cron/catch-up: avoid wrapping action_send_mail() in a savepoint because
+            # mass_mailing commits per batch and fails if an outer savepoint is open.
             try:
-                with self.env.cr.savepoint():
-                    campaign._run_next_step()
+                campaign._run_next_step()
+                self.env.cr.commit()
                 processed += 1
             except Exception as exc:
+                self.env.cr.rollback()
                 _logger.exception("Action group schedule %s failed: %s", campaign.name, exc)
-                campaign._log(_("CRON ERROR on step execution: %s") % str(exc))
+                try:
+                    campaign._log(_("CRON ERROR on step execution: %s") % str(exc))
+                    self.env.cr.commit()
+                except Exception:
+                    self.env.cr.rollback()
         return processed
 
 

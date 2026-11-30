@@ -175,7 +175,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
             "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes')]",
             "step_ids": [
                 (0, 0, {"sequence": 10, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 7}),
-                (0, 0, {"sequence": 20, "action_type": "add_to_list", "target_mailing_list_id": dest_list.id, "delay_days": 0}),
+                (0, 0, {"sequence": 20, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 7}),
+                (0, 0, {"sequence": 30, "action_type": "add_to_list", "target_mailing_list_id": dest_list.id, "delay_days": 0}),
             ],
         })
 
@@ -197,7 +198,15 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertGreaterEqual(delta, timedelta(minutes=8))
         self.assertLessEqual(delta, timedelta(minutes=11))
 
-        # Backdate next_execution_date to simulate wake-up overdue catch-up
+        # Backdate next_execution_date to verify Cycle 2 email dispatch + Cycle 3 catch-up
+        sched.write({"next_execution_date": fields.Datetime.now() - timedelta(minutes=5)})
+        sched.action_process_due_campaigns()
+        self.assertEqual(sched.current_step, 2)
+        second_mailing = sched.execution_line_ids.filtered(lambda l: l.cycle_number == 2)[:1].mailing_id
+        self.assertTrue(second_mailing)
+        self.assertNotEqual(second_mailing.state, "in_queue")
+        self.assertNotIn("Sync failed", sched.execution_log or "")
+
         sched.write({"next_execution_date": fields.Datetime.now() - timedelta(minutes=5)})
         sched.action_process_due_campaigns()
         self.assertEqual(sched.state, "completed")
