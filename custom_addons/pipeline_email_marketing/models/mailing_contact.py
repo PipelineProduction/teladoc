@@ -1,6 +1,16 @@
 from odoo import api, fields, models
 
 
+def normalize_aetna_language(value):
+    """Return canonical 'Spanish' or 'English' for QWeb template equality checks."""
+    if not value:
+        return "English"
+    cleaned = str(value).strip().lower()
+    if cleaned in ("spanish", "es", "es_es", "es-es", "español", "espanol"):
+        return "Spanish"
+    return "English"
+
+
 class MailingContact(models.Model):
     _inherit = "mailing.contact"
 
@@ -175,6 +185,18 @@ class MailingContact(models.Model):
     x_drip_client_code = fields.Char(string="Organization / Client Code")
     x_drip_country = fields.Char(string="Country")
     x_drip_phone = fields.Char(string="Phone / Mobile")
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            vals["x_studio_aetna_language"] = normalize_aetna_language(vals.get("x_studio_aetna_language"))
+        return super().create(vals_list)
+
+    def write(self, vals):
+        if "x_studio_aetna_language" in vals:
+            vals = dict(vals)
+            vals["x_studio_aetna_language"] = normalize_aetna_language(vals["x_studio_aetna_language"])
+        return super().write(vals)
 
     @api.model
     def get_views(self, views, options=None):

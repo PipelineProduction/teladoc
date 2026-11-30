@@ -438,6 +438,31 @@ class DripSetupWizard(models.TransientModel):
             fid = Field.search([("model", "=", "mailing.contact"), ("name", "=", new_fname)], limit=1)
             step.write({"field_name": new_fname, "field_id": fid.id if fid else step.field_id.id})
 
+        # Backfill canonical 'English'/'Spanish' language on existing mailing_contact rows
+        # (protects templates using strict `object.x_studio_aetna_language == 'English'` checks).
+        contact_cols = self._existing_columns("mailing_contact")
+        if "x_studio_aetna_language" in contact_cols:
+            if "x_drip_language" in contact_cols:
+                self.env.cr.execute(
+                    """
+                    UPDATE mailing_contact
+                       SET x_studio_aetna_language = x_drip_language
+                     WHERE (x_studio_aetna_language IS NULL OR x_studio_aetna_language = '')
+                       AND x_drip_language IN ('English', 'Spanish')
+                    """
+                )
+            self.env.cr.execute(
+                """
+                UPDATE mailing_contact
+                   SET x_studio_aetna_language = CASE
+                       WHEN LOWER(TRIM(COALESCE(x_studio_aetna_language, ''))) IN ('spanish', 'es', 'es_es', 'es-es', 'español', 'espanol') THEN 'Spanish'
+                       ELSE 'English'
+                   END
+                 WHERE x_studio_aetna_language IS NULL
+                    OR x_studio_aetna_language NOT IN ('English', 'Spanish')
+                """
+            )
+
         # Heal any mailing where earlier ORM HTML sanitization stripped QWeb <t> blocks from body_html
         # while body_arch still preserves the original QWeb template. Update via SQL to bypass sanitize=True.
         if "mailing.mailing" in self.env:
@@ -450,7 +475,10 @@ class DripSetupWizard(models.TransientModel):
             ])
             restored = 0
             for m in arch_qweb_mailings:
-                if _contains_qweb_directives(m.body_arch) and not _contains_qweb_directives(m.body_html):
+                arch_lower = (m.body_arch or "").lower()
+                html_lower = (m.body_html or "").lower()
+                missing_conditional = "t-if=" in arch_lower and "t-if=" not in html_lower
+                if missing_conditional or (_contains_qweb_directives(m.body_arch) and not _contains_qweb_directives(m.body_html)):
                     self.env.cr.execute(
                         "UPDATE mailing_mailing SET body_html = %s WHERE id = %s",
                         (m.body_arch, m.id),

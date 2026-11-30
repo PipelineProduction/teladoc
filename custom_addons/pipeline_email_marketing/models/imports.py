@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
+from .mailing_contact import normalize_aetna_language as _normalize_language
 
 _logger = logging.getLogger(__name__)
 
@@ -102,15 +103,6 @@ def _get_or_create_list(env, name):
     if not rec:
         rec = List.create({"name": clean_name})
     return rec
-
-
-def _normalize_language(value):
-    if not value:
-        return "English"
-    cleaned = str(value).strip().lower()
-    if cleaned in ("spanish", "es", "es_es", "es-es", "español", "espanol"):
-        return "Spanish"
-    return "English"
 
 
 class DripEligibilityImport(models.Model):

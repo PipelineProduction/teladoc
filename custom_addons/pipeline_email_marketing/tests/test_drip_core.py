@@ -488,3 +488,40 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertIn("Exclusive to Aetna International members", rendered)
         self.assertIn("/pipeline_email_marketing/static/src/img/email/instructions-1_en.png", rendered)
         self.assertNotIn("/vhealth_email_marketing/", rendered)
+
+    def test_design_element_layout_and_t_elif_language_fallback(self):
+        from ..models.mailing import fix_odoo_email_html_for_gmail
+
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        c_blank = Contact.create({"name": "Blank Lang", "email": "blanklang@example.com", "x_studio_aetna_language": False})
+        self.assertEqual(c_blank.x_studio_aetna_language, "English")
+
+        arch = (
+            '<div class="o_layout" style="background-color: #F7F7F7;">'
+            '<style id="design-element">.btn-primary { color: rgb(255,255,255); }</style>'
+            '<div class="container o_mail_wrapper"><div class="row"><div class="col o_mail_wrapper_td">'
+            '<section style="padding-top: 16px;">'
+            '<t t-if="object.x_studio_aetna_language == \'Spanish\'"><h2>Hola</h2></t>'
+            '<t t-elif="object.x_studio_aetna_language == \'English\'"><h2>Exclusive to Aetna</h2>'
+            '<a class="btn btn-primary" style="background-color: rgb(124, 63, 150);">Register</a></t>'
+            '</section>'
+            '</div></div></div></div>'
+        )
+        m = Mailing.create({
+            "subject": "Design Element Test",
+            "is_template": True,
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "body_arch": arch,
+            "body_html": arch,
+        })
+        rendered = m._render_field("body_html", [c_blank.id])[c_blank.id]
+        self.assertIn("Exclusive to Aetna", rendered)
+        self.assertIn("vh-container", rendered)
+        self.assertIn("color: #FFFFFF;", rendered)
+        self.assertNotIn("design-element", rendered)
+        self.assertNotIn("<section", rendered.lower())
+
+        converted = fix_odoo_email_html_for_gmail(arch)
+        self.assertIn("vh-container", converted)
+        self.assertIn("color: #FFFFFF;", converted)

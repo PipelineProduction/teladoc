@@ -2,6 +2,7 @@ import os
 import re
 import urllib.parse
 from odoo import fields, models, _
+from .mailing_contact import normalize_aetna_language
 
 STATIC_EMAIL_IMG_BASE = "/pipeline_email_marketing/static/src/img/email"
 LEGACY_STATIC_IMG_BASE = "/vhealth_email_marketing/static/src/img/email"
@@ -139,6 +140,8 @@ def _harden_gmail_inline_styles(html):
         if "o_mail_col_container" in cls or "col-lg-" in cls or "col-md-" in cls:
             if "vh-stack-col" not in cls:
                 tag = _set_attr(tag, "class", f"{_get_attr(tag, 'class') or ''} vh-stack-col".strip())
+        if tag_name == "a" and ("btn-primary" in cls or "btn-fill-primary" in cls):
+            additions.append("color: #FFFFFF;")
         if tag_name == "img":
             src = (_get_attr(tag, "src") or "").lower()
             matched_width = None
@@ -204,13 +207,14 @@ def _convert_o_layout_sections_to_gmail_table(html):
 
     open_wrapper_re = re.compile(
         r"""<div\b[^>]*class\s*=\s*["'][^"']*\bo_layout\b[^"']*["'][^>]*>\s*"""
+        r"""(?:<style\b[^>]*>.*?</style>\s*)*"""
         r"""<div\b[^>]*class\s*=\s*["'][^"']*\bo_mail_wrapper\b[^"']*["'][^>]*>\s*"""
         r"""<div\b[^>]*class\s*=\s*["'][^"']*\brow\b[^"']*["'][^>]*>\s*"""
         r"""<div\b[^>]*class\s*=\s*["'][^"']*\bo_mail_wrapper_td\b[^"']*["'][^>]*>""",
         re.IGNORECASE | re.DOTALL,
     )
     close_wrapper_re = re.compile(r"""</div>\s*</div>\s*</div>\s*</div>\s*$""", re.IGNORECASE | re.DOTALL)
-    if not open_wrapper_re.search(html):
+    if not open_wrapper_re.search(html) or not close_wrapper_re.search(html):
         return html
 
     table_open = (
@@ -287,6 +291,16 @@ class MailingMailing(models.Model):
         return domain
 
     def _render_field(self, field, res_ids, *args, **kwargs):
+        # Ensure target contacts have canonical 'English'/'Spanish' language before QWeb evaluates
+        # strict equality templates (e.g. object.x_studio_aetna_language == 'English').
+        if res_ids and any(m.mailing_model_real == "mailing.contact" for m in self):
+            try:
+                contacts = self.env["mailing.contact"].sudo().browse(list(res_ids)).exists()
+                for c in contacts:
+                    if c.x_studio_aetna_language not in ("English", "Spanish"):
+                        c.write({"x_studio_aetna_language": normalize_aetna_language(c.x_studio_aetna_language)})
+            except Exception:
+                pass
         # Never write body_arch/body_html before QWeb evaluation: writing body_html via ORM
         # invokes Odoo HTML sanitization and strips <t t-if>/<t t-else> blocks.
         res = super()._render_field(field, res_ids, *args, **kwargs)
