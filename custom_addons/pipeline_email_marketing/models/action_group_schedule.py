@@ -159,27 +159,48 @@ class DripActionGroupSchedule(models.Model):
         return True
 
     def _dispatch_mailing_sync(self, mailing):
-        """Synchronously execute an in-queue mailing and flush outgoing mail.mail rows."""
+        """Synchronously execute a mailing, force-send outgoing mail.mail rows, and return diagnostic summary."""
         mailing = mailing.sudo()
-        if hasattr(mailing, "_get_remaining_recipients"):
-            res_ids = mailing._get_remaining_recipients()
-        else:
-            res_ids = self._get_target_contacts().ids
+        Mail = self.env["mail.mail"].sudo()
+        res_ids = mailing._get_remaining_recipients() if hasattr(mailing, "_get_remaining_recipients") else self._get_target_contacts().ids
         if not res_ids:
             mailing.write({"state": "done", "sent_date": fields.Datetime.now()})
-            return 0
+            return _("0 remaining recipients after mass_mailing opt-out/blacklist filters")
+
         try:
             mailing.action_send_mail(res_ids)
         except TypeError:
             mailing.action_send_mail()
+
+        mails = Mail.search([("mailing_id", "=", mailing.id)])
+        outgoing = mails.filtered(lambda m: m.state == "outgoing")
+        if outgoing:
+            try:
+                outgoing.send(raise_exception=False)
+            except TypeError:
+                outgoing.send()
+            except Exception as send_exc:
+                _logger.warning("Direct mail.mail.send() warning for mailing %s: %s", mailing.id, send_exc)
+
         remaining = mailing._get_remaining_recipients() if hasattr(mailing, "_get_remaining_recipients") else []
         if not remaining and mailing.state in ("draft", "in_queue", "sending"):
             mailing.write({"state": "done", "sent_date": fields.Datetime.now()})
-        try:
-            self.env["mail.mail"].sudo().process_email_queue()
-        except Exception as queue_exc:
-            _logger.warning("process_email_queue after action_send_mail failed: %s", queue_exc)
-        return len(res_ids)
+
+        mails = Mail.search([("mailing_id", "=", mailing.id)])
+        sent_cnt = len(mails.filtered(lambda m: m.state == "sent"))
+        out_cnt = len(mails.filtered(lambda m: m.state == "outgoing"))
+        err_mails = mails.filtered(lambda m: m.state in ("exception", "cancel"))
+        err_cnt = len(err_mails)
+        first_err = next((m.failure_reason for m in err_mails if m.failure_reason), "")
+        srv_label = mailing.mail_server_id.name if mailing.mail_server_id else (
+            self.env["ir.mail_server"].sudo().search([("active", "=", True)], order="sequence", limit=1).name or "NONE"
+        )
+        summary = _("Sync targets=%d | State=%s | Mail(sent=%d, out=%d, err=%d) | From=%s | Server=%s") % (
+            len(res_ids), mailing.state, sent_cnt, out_cnt, err_cnt, mailing.email_from or "", srv_label
+        )
+        if first_err:
+            summary += _(" | Error: %s") % first_err[:200]
+        return summary
 
     def action_process_due_campaigns(self):
         """Manual catch-up action for overdue running campaigns and queued drip mailings."""
@@ -199,7 +220,12 @@ class DripActionGroupSchedule(models.Model):
         except Exception as exc:
             _logger.warning("Could not query queued drip mailings: %s", exc)
         try:
-            self.env["mail.mail"].sudo().process_email_queue()
+            outgoing_mails = self.env["mail.mail"].sudo().search([
+                ("mailing_id.drip_action_group_schedule_id", "!=", False),
+                ("state", "=", "outgoing"),
+            ])
+            if outgoing_mails:
+                outgoing_mails.send(raise_exception=False)
         except Exception as exc:
             _logger.warning("Could not process outgoing mail queue: %s", exc)
         return {
@@ -262,6 +288,7 @@ class DripActionGroupSchedule(models.Model):
             "drip_action_group_schedule_id": self.id,
             "drip_step_number": cycle_number,
             "schedule_type": "now",
+            "schedule_date": False,
             "reply_to": template.reply_to or email_from,
             "reply_to_mode": template.reply_to_mode or "new",
         }
@@ -290,11 +317,11 @@ class DripActionGroupSchedule(models.Model):
         sync_note = ""
         if immediate_mode:
             try:
-                dispatched_cnt = self._dispatch_mailing_sync(new_mailing)
-                sync_note = _(" | Sync sent: %d | State: %s | From: %s") % (dispatched_cnt, new_mailing.state, email_from)
+                sync_detail = self._dispatch_mailing_sync(new_mailing)
+                sync_note = f" | {sync_detail}"
             except Exception as exc:
                 _logger.warning("Synchronous dispatch failed for mailing %s (%s), left in queue", new_mailing.id, exc)
-                sync_note = _(" | Left in queue (%s)") % exc
+                sync_note = _(" | Sync failed (%s)") % exc
 
         if not immediate_mode or new_mailing.state == "in_queue":
             for cron_xmlid in ("mass_mailing.ir_cron_mass_mailing_queue", "mail.ir_cron_mail_scheduler_action"):
@@ -319,7 +346,7 @@ class DripActionGroupSchedule(models.Model):
             eligible_count = len(self._get_target_contacts())
             mailing = self._create_and_send_mailing(cycle_number, template)
             note = (
-                _("Dispatched '%s' (Mailing ID %d) for %d recipients.") % (mailing.subject, mailing.id, eligible_count)
+                _("Dispatched '%s' (Mailing ID %d, state: %s) for %d recipients.") % (mailing.subject, mailing.id, mailing.state, eligible_count)
                 if mailing
                 else _("Skipped email (0 eligible recipients).")
             )
