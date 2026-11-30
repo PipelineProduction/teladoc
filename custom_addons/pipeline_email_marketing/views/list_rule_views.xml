@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_mailing_list_rule_list" model="ir.ui.view">
+        <field name="name">drip.mailing.list.rule.list</field>
+        <field name="model">drip.mailing.list.rule</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="mailing_list_id"/>
+                <field name="default_list_name"/>
+                <field name="require_active_member"/>
+                <field name="auto_assign_on_import"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_mailing_list_rule_form" model="ir.ui.view">
+        <field name="name">drip.mailing.list.rule.form</field>
+        <field name="model">drip.mailing.list.rule</field>
+        <field name="arch" type="xml">
+            <form string="Mailing List Rule">
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="e.g. All Registered Members..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Target List">
+                            <field name="mailing_list_id"/>
+                            <field name="default_list_name" placeholder="Auto-created if Target Mailing List is empty"/>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Automation Options">
+                            <field name="require_active_member"/>
+                            <field name="auto_assign_on_import"/>
+                            <field name="remove_non_matching_on_rebuild"/>
+                        </group>
+                    </group>
+                    <group string="Contact Filter Rule">
+                        <field name="filter_domain" widget="domain" options="{'model': 'mailing.contact'}"/>
+                        <field name="description"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_mailing_list_rule" model="ir.actions.act_window">
+        <field name="name">Mailing List Rules</field>
+        <field name="res_model">drip.mailing.list.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="drip_mailing_contact_view_tree_inherit" model="ir.ui.view">
+        <field name="name">mailing.contact.view.list.inherit.drip</field>
+        <field name="model">mailing.contact</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_contact_view_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='email']" position="after">
+                <field name="x_drip_is_active_member" optional="show"/>
+                <field name="x_drip_member_status" optional="show"/>
+                <field name="x_drip_cohort_group" optional="show"/>
+                <field name="x_drip_app_registered" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="drip_mailing_contact_view_form_inherit" model="ir.ui.view">
+        <field name="name">mailing.contact.view.form.inherit.drip</field>
+        <field name="model">mailing.contact</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_contact_view_form"/>
+        <field name="priority">20</field>
+        <field name="arch" type="xml">
+            <xpath expr="/form//field[@name='tag_ids']" position="after">
+                <field name="x_drip_member_status"/>
+            </xpath>
+            <xpath expr="/form/sheet/group/group[2]/field[@name='create_date']" position="after">
+                <field name="x_drip_is_active_member"/>
+            </xpath>
+            <xpath expr="/form/sheet/notebook/page" position="after">
+                <page string="Member Automation" name="page_drip_member_automation">
+                    <group>
+                        <group string="Identity &amp; Segment">
+                            <field name="x_drip_first_name"/>
+                            <field name="x_drip_last_name"/>
+                            <field name="x_drip_member_id"/>
+                            <field name="x_drip_access_code"/>
+                            <field name="x_drip_cohort_group"/>
+                            <field name="x_drip_language"/>
+                            <field name="x_drip_product_ids" widget="many2many_checkboxes"/>
+                        </group>
+                        <group string="Organization &amp; Lifecycle">
+                            <field name="x_drip_client_code"/>
+                            <field name="x_drip_sub_client"/>
+                            <field name="x_drip_sub_group"/>
+                            <field name="x_drip_status_live"/>
+                            <field name="x_drip_app_registered"/>
+                            <field name="x_drip_unique_registered"/>
+                            <field name="x_drip_location_qualified"/>
+                            <field name="x_drip_check_for_engagement"/>
+                        </group>
+                    </group>
+                    <group string="Dates &amp; Demographics">
+                        <group>
+                            <field name="x_drip_launch_date"/>
+                            <field name="x_drip_member_effective_date"/>
+                            <field name="x_drip_registration_date"/>
+                        </group>
+                        <group>
+                            <field name="x_drip_dob"/>
+                            <field name="x_drip_gender"/>
+                            <field name="x_drip_country"/>
+                            <field name="x_drip_phone"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_action_group_list" model="ir.ui.view">
+        <field name="name">drip.action.group.list</field>
+        <field name="model">drip.action.group</field>
+        <field name="arch" type="xml">
+            <list string="Action Groups">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code" optional="show"/>
+                <field name="exclude_registered"/>
+                <field name="step_count"/>
+                <field name="schedule_count"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_action_group_form" model="ir.ui.view">
+        <field name="name">drip.action.group.form</field>
+        <field name="model">drip.action.group</field>
+        <field name="arch" type="xml">
+            <form string="Action Group">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_schedules" type="object" icon="fa-calendar" class="oe_stat_button">
+                            <field name="schedule_count" string="Campaigns" widget="statinfo"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Action Group Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Settings">
+                            <field name="code"/>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Recipient Filtering">
+                            <field name="exclude_registered"/>
+                            <field name="exclusion_domain" widget="domain" options="{'model': 'mailing.contact'}" invisible="not exclude_registered"/>
+                        </group>
+                    </group>
+                    <field name="description" placeholder="Workflow description..."/>
+                    <notebook>
+                        <page string="Action Steps">
+                            <field name="step_ids">
+                                <list string="Steps">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="action_type"/>
+                                    <field name="name"/>
+                                    <field name="delay_days"/>
+                                    <field name="delay_minutes"/>
+                                </list>
+                                <form string="Action Step">
+                                    <group>
+                                        <group string="Step Action">
+                                            <field name="sequence"/>
+                                            <field name="action_type"/>
+                                            <field name="name"/>
+                                            <field name="delay_days"/>
+                                            <field name="delay_minutes"/>
+                                        </group>
+                                        <group string="Email Configuration" invisible="action_type != 'send_email'">
+                                            <field name="mailing_template_id"/>
+                                            <field name="template_subject_pattern"/>
+                                        </group>
+                                        <group string="Contact Field Update" invisible="action_type != 'update_contact'">
+                                            <field name="field_id"/>
+                                            <field name="field_name" invisible="field_id"/>
+                                            <field name="field_value"/>
+                                        </group>
+                                        <group string="Target Mailing List" invisible="action_type not in ('add_to_list', 'remove_from_list')">
+                                            <field name="target_mailing_list_id"/>
+                                            <field name="target_list_name" invisible="target_mailing_list_id"/>
+                                        </group>
+                                    </group>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_action_group" model="ir.actions.act_window">
+        <field name="name">Action Groups</field>
+        <field name="res_model">drip.action.group</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

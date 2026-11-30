@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_drip_process_root"
+              name="Pipeline Email marketing"
+              sequence="90"
+              web_icon="pipeline_email_marketing,static/description/icon.png"
+              groups="mass_mailing.group_mass_mailing_user"/>
+
+    <menuitem id="menu_drip_operations_category"
+              name="Member Operations"
+              parent="menu_drip_process_root"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_eligibility"
+              name="Eligibility Import"
+              parent="menu_drip_operations_category"
+              action="action_drip_eligibility_import"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_member_removal"
+              name="Member Removal"
+              parent="menu_drip_operations_category"
+              action="action_drip_member_removal"
+              sequence="20"/>
+
+    <menuitem id="menu_drip_registration_parent"
+              name="Registrations &amp; Sync"
+              parent="menu_drip_operations_category"
+              sequence="30">
+        <menuitem id="menu_drip_registration_import"
+                  name="Registration Import"
+                  action="action_drip_registration_import"
+                  sequence="10"/>
+        <menuitem id="menu_drip_gsheet_queue"
+                  name="Google Sheet Sync Queue"
+                  action="action_drip_gsheet_queue"
+                  sequence="20"/>
+    </menuitem>
+
+    <menuitem id="menu_drip_model_category"
+              name="Mappings"
+              parent="menu_drip_process_root"
+              sequence="20"/>
+
+    <menuitem id="menu_drip_product_mapping"
+              name="Product &amp; Cohort Mapping"
+              parent="menu_drip_model_category"
+              action="action_drip_product_mapping"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_config_category"
+              name="Configuration"
+              parent="menu_drip_process_root"
+              sequence="30"/>
+
+    <menuitem id="menu_drip_action_group"
+              name="Action Groups"
+              parent="menu_drip_config_category"
+              action="action_drip_action_group"
+              sequence="5"/>
+
+    <menuitem id="menu_drip_action_group_schedule"
+              name="Scheduled Action Groups"
+              parent="menu_drip_config_category"
+              action="action_drip_action_group_schedule"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_mailing_list_rule"
+              name="Mailing List Rules"
+              parent="menu_drip_config_category"
+              action="action_drip_mailing_list_rule"
+              sequence="15"/>
+
+    <menuitem id="menu_drip_rebuild_mailing_lists"
+              name="Rebuild Mailing Lists"
+              parent="menu_drip_config_category"
+              action="action_drip_rebuild_mailing_lists"
+              sequence="20"/>
+
+    <menuitem id="menu_drip_gsheet_connection"
+              name="Google Sheet Connections"
+              parent="menu_drip_config_category"
+              action="action_drip_gsheet_connection"
+              sequence="30"/>
+
+    <menuitem id="menu_drip_gsheet_sync_rule"
+              name="Google Sheet Sync Rules"
+              parent="menu_drip_config_category"
+              action="action_drip_gsheet_sync_rule"
+              sequence="35"/>
+</odoo>

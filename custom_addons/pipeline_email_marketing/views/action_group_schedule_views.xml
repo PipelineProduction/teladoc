@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_action_group_schedule_list" model="ir.ui.view">
+        <field name="name">drip.action.group.schedule.list</field>
+        <field name="model">drip.action.group.schedule</field>
+        <field name="arch" type="xml">
+            <list string="Scheduled Action Groups">
+                <header>
+                    <button name="action_process_due_campaigns" type="object" string="Process Due Campaigns" class="btn-primary"/>
+                </header>
+                <field name="name"/>
+                <field name="mailing_list_id"/>
+                <field name="action_group_id"/>
+                <field name="current_step"/>
+                <field name="step_status_description"/>
+                <field name="next_execution_date"/>
+                <field name="active_contacts_count"/>
+                <field name="excluded_contacts_count"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'draft'"
+                       decoration-primary="state == 'running'"
+                       decoration-success="state == 'completed'"
+                       decoration-muted="state == 'cancelled'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_action_group_schedule_form" model="ir.ui.view">
+        <field name="name">drip.action.group.schedule.form</field>
+        <field name="model">drip.action.group.schedule</field>
+        <field name="arch" type="xml">
+            <form string="Scheduled Action Group">
+                <header>
+                    <button name="action_start" type="object" string="Start Campaign" class="btn-primary" invisible="state != 'draft'"/>
+                    <button name="action_run_step_now" type="object" string="Run Next Step Now" class="btn-primary" invisible="state != 'running'"/>
+                    <button name="action_process_due_campaigns" type="object" string="Process Due Campaigns" class="btn-secondary" invisible="state != 'running'"/>
+                    <button name="action_cancel" type="object" string="Cancel Campaign" class="btn-secondary" invisible="state not in ('draft', 'running')"/>
+                    <button name="action_resume" type="object" string="Resume Campaign" class="btn-secondary" invisible="state != 'cancelled'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,running,completed"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Campaign Setup">
+                            <field name="mailing_list_id" readonly="state != 'draft'"/>
+                            <field name="action_group_id" readonly="state != 'draft'" options="{'no_create': True}"/>
+                            <field name="exclude_registered" readonly="1"/>
+                            <field name="schedule_type" readonly="state != 'draft'"/>
+                            <field name="scheduled_datetime" invisible="schedule_type != 'scheduled'" readonly="state != 'draft'"/>
+                            <field name="custom_interval_minutes" readonly="state in ('completed', 'cancelled')"/>
+                        </group>
+                        <group string="Execution Status">
+                            <field name="current_step" readonly="1"/>
+                            <field name="last_step_id" readonly="1"/>
+                            <field name="step_status_description" readonly="1"/>
+                            <field name="next_execution_date" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Recipients Overview">
+                        <group>
+                            <field name="total_contacts_count" readonly="1"/>
+                            <field name="active_contacts_count" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="excluded_contacts_count" readonly="1"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Executed Steps">
+                            <field name="execution_line_ids" readonly="1">
+                                <list string="Executed Steps">
+                                    <field name="cycle_number"/>
+                                    <field name="step_name"/>
+                                    <field name="action_type"/>
+                                    <field name="executed_at"/>
+                                    <field name="affected_count"/>
+                                    <field name="mailing_id"/>
+                                    <field name="note"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Execution History">
+                            <field name="execution_log" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_action_group_schedule" model="ir.actions.act_window">
+        <field name="name">Scheduled Action Groups</field>
+        <field name="res_model">drip.action.group.schedule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

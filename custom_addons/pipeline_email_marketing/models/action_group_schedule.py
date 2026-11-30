@@ -1,0 +1,427 @@
+import logging
+from datetime import timedelta
+from odoo import api, fields, models, _
+from odoo.exceptions import UserError, ValidationError
+from .imports import _get_or_create_list
+from .mailing import fix_odoo_email_html_for_gmail
+
+_logger = logging.getLogger(__name__)
+
+STATE_SELECTION = [
+    ("draft", "Draft"),
+    ("running", "Running"),
+    ("completed", "Completed"),
+    ("cancelled", "Cancelled"),
+]
+
+
+class DripActionGroupSchedule(models.Model):
+    _name = "drip.action.group.schedule"
+    _description = "Scheduled Action Group Campaign"
+    _inherit = ["mail.thread", "mail.activity.mixin"]
+    _order = "create_date desc, id desc"
+
+    name = fields.Char(string="Campaign Name", compute="_compute_name", store=True, readonly=False)
+    mailing_list_id = fields.Many2one("mailing.list", string="Mailing List", required=True, ondelete="cascade", tracking=True)
+    action_group_id = fields.Many2one("drip.action.group", string="Action Group", required=True, ondelete="restrict", tracking=True)
+    exclude_registered = fields.Boolean(string="Apply Exclusion Filter", related="action_group_id.exclude_registered", store=True)
+    state = fields.Selection(STATE_SELECTION, string="Status", default="draft", required=True, tracking=True)
+
+    schedule_type = fields.Selection(
+        [("now", "As Soon as Possible"), ("scheduled", "Schedule for later")],
+        string="Schedule Timing",
+        default="now",
+        required=True,
+    )
+    scheduled_datetime = fields.Datetime(string="Scheduled Start Date/Time", default=fields.Datetime.now)
+    custom_interval_minutes = fields.Integer(
+        string="Custom Delay Between Steps (Minutes)",
+        default=0,
+        tracking=True,
+        help="Optional testing override: when > 0, waits this many minutes between non-immediate steps instead of the Action Group's Wait Days/Minutes.",
+    )
+    next_execution_date = fields.Datetime(string="Next Scheduled Step", index=True, tracking=True)
+
+    current_step = fields.Integer(string="Current Cycle", default=0, tracking=True)
+    last_step_id = fields.Many2one("drip.action.group.step", string="Last Executed Step", readonly=True, ondelete="set null")
+    step_status_description = fields.Char(string="Step Status", compute="_compute_step_status_description")
+
+    execution_line_ids = fields.One2many("drip.action.group.schedule.line", "schedule_id", string="Executed Steps", readonly=True)
+    total_contacts_count = fields.Integer(string="Total Contacts", compute="_compute_contact_counts")
+    active_contacts_count = fields.Integer(string="Eligible Recipients", compute="_compute_contact_counts")
+    excluded_contacts_count = fields.Integer(string="Excluded Recipients", compute="_compute_contact_counts")
+    execution_log = fields.Text(string="Execution History", readonly=True)
+
+    @api.depends("action_group_id", "action_group_id.name", "mailing_list_id", "mailing_list_id.name")
+    def _compute_name(self):
+        for rec in self:
+            label = rec.action_group_id.name if rec.action_group_id else _("Action Group")
+            list_name = rec.mailing_list_id.name or _("New List")
+            rec.name = f"{label} - {list_name}"
+
+    @api.depends("mailing_list_id", "mailing_list_id.contact_ids", "action_group_id", "action_group_id.exclude_registered", "action_group_id.exclusion_domain")
+    def _compute_contact_counts(self):
+        Contact = self.env["mailing.contact"].sudo()
+        for rec in self:
+            if not rec.mailing_list_id:
+                rec.total_contacts_count = 0
+                rec.active_contacts_count = 0
+                rec.excluded_contacts_count = 0
+                continue
+            total = Contact.search_count([("list_ids", "in", [rec.mailing_list_id.id])])
+            eligible = Contact.search_count(rec._get_recipient_domain())
+            rec.total_contacts_count = total
+            rec.active_contacts_count = eligible
+            rec.excluded_contacts_count = max(total - eligible, 0)
+
+    @api.depends("current_step", "state", "next_execution_date", "last_step_id", "last_step_id.name")
+    def _compute_step_status_description(self):
+        for rec in self:
+            if rec.state == "completed":
+                rec.step_status_description = _("Campaign Completed")
+            elif rec.state == "cancelled":
+                rec.step_status_description = _("Campaign Cancelled")
+            elif rec.current_step == 0:
+                desc = _("Not Started")
+                rec.step_status_description = f"{desc} | Next step due: {rec.next_execution_date}" if rec.next_execution_date else desc
+            else:
+                label = rec.last_step_id.name if rec.last_step_id else _("Step %d") % rec.current_step
+                desc = _("Cycle %d Done (%s)") % (rec.current_step, label)
+                rec.step_status_description = f"{desc} | Next step due: {rec.next_execution_date}" if rec.next_execution_date else desc
+
+    @api.constrains("custom_interval_minutes")
+    def _check_custom_interval_minutes(self):
+        for rec in self:
+            if rec.custom_interval_minutes < 0:
+                raise ValidationError(_("Custom Delay Between Steps (Minutes) cannot be negative."))
+
+    def _log(self, message):
+        now_str = fields.Datetime.now().strftime("%Y-%m-%d %H:%M:%S UTC")
+        entry = f"[{now_str}] {message}\n"
+        for rec in self:
+            rec.write({"execution_log": (rec.execution_log or "") + entry})
+
+    def _get_recipient_domain(self):
+        self.ensure_one()
+        domain = [("list_ids", "in", [self.mailing_list_id.id])]
+        if self.action_group_id:
+            domain.extend(self.action_group_id._get_exclusion_domain())
+        return domain
+
+    def _get_target_contacts(self):
+        self.ensure_one()
+        return self.env["mailing.contact"].sudo().search(self._get_recipient_domain())
+
+    def _step_wait_delta(self, step):
+        has_delay = bool(step and (step.delay_days > 0 or step.delay_minutes > 0))
+        if not has_delay:
+            return None
+        if self.custom_interval_minutes > 0:
+            return timedelta(minutes=self.custom_interval_minutes)
+        return timedelta(days=step.delay_days, minutes=step.delay_minutes)
+
+    def action_start(self):
+        for rec in self:
+            if not rec.action_group_id.step_ids:
+                raise UserError(_("Action Group '%s' has no steps configured.") % rec.action_group_id.name)
+            now = fields.Datetime.now()
+            if rec.schedule_type == "now" or not rec.scheduled_datetime or rec.scheduled_datetime <= now:
+                rec.write({"state": "running"})
+                rec._log(_("Campaign started immediately."))
+                rec._run_next_step()
+            else:
+                rec.write({"state": "running", "next_execution_date": rec.scheduled_datetime})
+                rec._log(_("Campaign scheduled. Step 1 will execute on %s.") % rec.scheduled_datetime)
+        return True
+
+    def action_run_step_now(self):
+        for rec in self:
+            if rec.state != "running":
+                raise UserError(_("Campaign must be in 'Running' state to execute steps."))
+            rec._log(_("Manual step trigger initiated by user."))
+            rec._run_next_step()
+        return True
+
+    def action_cancel(self):
+        for rec in self:
+            rec.write({"state": "cancelled", "next_execution_date": False})
+            rec._log(_("Campaign cancelled by user."))
+        return True
+
+    def action_resume(self):
+        for rec in self:
+            if rec.state == "cancelled":
+                wait_delta = rec._step_wait_delta(rec.last_step_id)
+                if wait_delta is None:
+                    wait_delta = timedelta(minutes=rec.custom_interval_minutes) if rec.custom_interval_minutes > 0 else timedelta(days=7)
+                rec.write({"state": "running", "next_execution_date": fields.Datetime.now() + wait_delta})
+                rec._log(_("Campaign resumed."))
+        return True
+
+    def action_process_due_campaigns(self):
+        """Manual catch-up action for overdue running campaigns and queued mailings."""
+        processed = self._cron_process_scheduled_action_groups()
+        # Flush any queued mailings & outgoing mail
+        try:
+            Mailing = self.env["mailing.mailing"].sudo()
+            if hasattr(Mailing, "_process_mass_mailing_queue"):
+                Mailing._process_mass_mailing_queue()
+        except Exception as exc:
+            _logger.warning("Could not flush mass mailing queue: %s", exc)
+        try:
+            self.env["mail.mail"].sudo().process_email_queue()
+        except Exception as exc:
+            _logger.warning("Could not process outgoing mail queue: %s", exc)
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Action Group Catch-Up"),
+                "message": _("Processed %d due campaign(s).") % processed,
+                "type": "success",
+                "sticky": False,
+            },
+        }
+
+    def _find_template_for_step(self, step):
+        if step.mailing_template_id:
+            return step.mailing_template_id.sudo()
+        Mailing = self.env["mailing.mailing"].sudo()
+        pattern = (step.template_subject_pattern or "").strip()
+        if pattern:
+            for domain in (
+                [("is_template", "=", True), ("subject", "=ilike", pattern)],
+                [("is_template", "=", True), ("subject", "ilike", pattern)],
+                [("subject", "=ilike", pattern)],
+                [("subject", "ilike", pattern)],
+            ):
+                tmpl = Mailing.search(domain, limit=1)
+                if tmpl:
+                    return tmpl
+        raise UserError(_(
+            "Could not find template '%s' in Email Marketing > Templates."
+        ) % (pattern or step.name or _("Unknown")))
+
+    def _create_and_send_mailing(self, cycle_number, template):
+        self.ensure_one()
+        eligible_contacts = self._get_target_contacts()
+        if not eligible_contacts:
+            self._log(_("Cycle %d: No eligible contacts remaining on list '%s'. No email sent.") % (cycle_number, self.mailing_list_id.name))
+            return False
+
+        mailing_model_id = self.env.ref("mass_mailing.model_mailing_list", raise_if_not_found=False) or self.env["ir.model"]._get("mailing.list")
+        mail_server = template.mail_server_id or self.env["ir.mail_server"].sudo().search([("active", "=", True)], order="sequence", limit=1)
+
+        email_from = (
+            (template.email_from and template.email_from.strip())
+            or (mail_server and mail_server.from_filter and "@" in mail_server.from_filter and mail_server.from_filter.strip())
+            or (self.env.user and self.env.user.email_formatted)
+            or (self.env.user and self.env.user.email)
+            or (self.env.company and self.env.company.email_formatted)
+            or (self.env.company and self.env.company.email)
+            or "noreply@example.com"
+        )
+
+        mailing_vals = {
+            "subject": template.subject,
+            "email_from": email_from,
+            "is_template": False,
+            "keep_archives": True,
+            "mailing_model_id": mailing_model_id.id,
+            "contact_list_ids": [(6, 0, [self.mailing_list_id.id])],
+            "drip_action_group_schedule_id": self.id,
+            "drip_step_number": cycle_number,
+            "schedule_type": "now",
+            "reply_to": template.reply_to or email_from,
+            "reply_to_mode": template.reply_to_mode or "new",
+        }
+        if mail_server:
+            mailing_vals["mail_server_id"] = mail_server.id
+
+        new_mailing = template.copy(default=mailing_vals)
+        raw_html = new_mailing.body_html or new_mailing.body_arch or ""
+        if raw_html:
+            fixed_html = fix_odoo_email_html_for_gmail(raw_html)
+            if fixed_html != new_mailing.body_html:
+                new_mailing.write({"body_html": fixed_html})
+
+        new_mailing.write({"mailing_domain": repr(self._get_recipient_domain())})
+
+        # Immediate synchronous send for test/small campaigns so Step #1 sends immediately without sitting In Queue
+        immediate_mode = bool(self.custom_interval_minutes > 0 or len(eligible_contacts) <= 50)
+        sent_sync = False
+        if immediate_mode:
+            try:
+                new_mailing.action_send_mail()
+                try:
+                    self.env["mail.mail"].sudo().process_email_queue()
+                except Exception as queue_exc:
+                    _logger.warning("process_email_queue after action_send_mail failed: %s", queue_exc)
+                sent_sync = True
+            except Exception as exc:
+                _logger.warning("Synchronous action_send_mail failed (%s), falling back to queue", exc)
+
+        if not sent_sync:
+            try:
+                new_mailing.action_launch()
+            except Exception:
+                try:
+                    new_mailing.action_put_in_queue()
+                except Exception as exc2:
+                    raise UserError(_("Failed to dispatch Step #%d mailing: %s") % (cycle_number, exc2))
+
+            for cron_xmlid in ("mass_mailing.ir_cron_mass_mailing_queue", "mail.ir_cron_mail_scheduler_action"):
+                try:
+                    cron = self.env.ref(cron_xmlid, raise_if_not_found=False)
+                    if cron:
+                        cron._trigger()
+                except Exception:
+                    pass
+
+        self._log(_(
+            "Cycle %d: Dispatched mailing '%s' (ID %d) for %d eligible recipients."
+        ) % (cycle_number, new_mailing.subject, new_mailing.id, len(eligible_contacts)))
+        return new_mailing
+
+    def _execute_single_step(self, step, cycle_number):
+        self.ensure_one()
+        Contact = self.env["mailing.contact"].sudo()
+
+        if step.action_type == "send_email":
+            template = self._find_template_for_step(step)
+            eligible_count = len(self._get_target_contacts())
+            mailing = self._create_and_send_mailing(cycle_number, template)
+            note = (
+                _("Dispatched '%s' (Mailing ID %d) for %d recipients.") % (mailing.subject, mailing.id, eligible_count)
+                if mailing
+                else _("Skipped email (0 eligible recipients).")
+            )
+            return mailing, eligible_count if mailing else 0, note
+
+        if step.action_type == "update_contact":
+            contacts = self._get_target_contacts()
+            fname = (step.field_id and step.field_id.name) or step.field_name
+            parsed_val = step._parse_field_value(Contact)
+            if contacts:
+                contacts.write({fname: parsed_val})
+            note = _("Updated '%s' = %r for %d contacts.") % (fname, parsed_val, len(contacts))
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "add_to_list":
+            contacts = self._get_target_contacts()
+            target_list = step.target_mailing_list_id or _get_or_create_list(self.env, step.target_list_name)
+            if contacts and target_list:
+                contacts.write({"list_ids": [(4, target_list.id)]})
+            note = _("Added %d contacts to list '%s'.") % (len(contacts), target_list.name)
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "remove_from_list":
+            contacts = self._get_target_contacts()
+            target_list = (
+                step.target_mailing_list_id
+                or (step.target_list_name and self.env["mailing.list"].sudo().search([("name", "=", step.target_list_name)], limit=1))
+                or self.mailing_list_id
+            )
+            if contacts and target_list:
+                contacts.write({"list_ids": [(3, target_list.id)]})
+            list_label = target_list.name if target_list else (step.target_list_name or self.mailing_list_id.name)
+            note = _("Removed %d contacts from list '%s'.") % (len(contacts), list_label)
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        return False, 0, _("No action executed.")
+
+    def _run_next_step(self):
+        self.ensure_one()
+        now = fields.Datetime.now()
+        steps = list(self.action_group_id.step_ids.sorted(key=lambda s: (s.sequence, s.id)))
+        if not steps:
+            raise UserError(_("Action Group has no steps configured."))
+
+        start_idx = (steps.index(self.last_step_id) + 1) if (self.last_step_id and self.last_step_id in steps) else 0
+        if start_idx >= len(steps):
+            self.write({"state": "completed", "next_execution_date": False})
+            self._log(_("Campaign already completed all configured steps."))
+            return True
+
+        cycle_number = self.current_step + 1
+        vals = {"current_step": cycle_number}
+        idx = start_idx
+        last_executed = False
+        next_date = False
+        completed = False
+
+        while idx < len(steps):
+            step = steps[idx]
+            mailing, affected_count, note = self._execute_single_step(step, cycle_number)
+            last_executed = step
+
+            self.env["drip.action.group.schedule.line"].sudo().create({
+                "schedule_id": self.id,
+                "cycle_number": cycle_number,
+                "step_id": step.id,
+                "step_name": step.name,
+                "action_type": step.action_type,
+                "executed_at": now,
+                "affected_count": affected_count,
+                "mailing_id": mailing.id if mailing else False,
+                "note": note,
+            })
+
+            wait_delta = self._step_wait_delta(step)
+            if idx == len(steps) - 1:
+                completed = True
+                next_date = False
+                break
+            elif wait_delta is not None:
+                next_date = now + wait_delta
+                break
+            else:
+                idx += 1
+
+        if last_executed:
+            vals["last_step_id"] = last_executed.id
+
+        if completed:
+            vals["state"] = "completed"
+            vals["next_execution_date"] = False
+            self.write(vals)
+            self._log(_("Campaign completed successfully."))
+        else:
+            vals["next_execution_date"] = next_date
+            self.write(vals)
+            self._log(_("Cycle %d executed successfully. Next step scheduled for %s.") % (cycle_number, next_date))
+        return True
+
+    @api.model
+    def _cron_process_scheduled_action_groups(self):
+        now = fields.Datetime.now()
+        due_campaigns = self.search([("state", "=", "running"), ("next_execution_date", "<=", now)])
+        processed = 0
+        for campaign in due_campaigns:
+            try:
+                with self.env.cr.savepoint():
+                    campaign._run_next_step()
+                processed += 1
+            except Exception as exc:
+                _logger.exception("Action group schedule %s failed: %s", campaign.name, exc)
+                campaign._log(_("CRON ERROR on step execution: %s") % str(exc))
+        return processed
+
+
+class DripActionGroupScheduleLine(models.Model):
+    _name = "drip.action.group.schedule.line"
+    _description = "Action Group Execution Line"
+    _order = "cycle_number asc, id asc"
+
+    schedule_id = fields.Many2one("drip.action.group.schedule", required=True, ondelete="cascade", index=True)
+    cycle_number = fields.Integer(string="Cycle #", readonly=True)
+    step_id = fields.Many2one("drip.action.group.step", string="Step", ondelete="set null", readonly=True)
+    step_name = fields.Char(string="Step Description", readonly=True)
+    action_type = fields.Char(string="Action Type", readonly=True)
+    executed_at = fields.Datetime(string="Executed At", readonly=True)
+    affected_count = fields.Integer(string="Contacts Affected", readonly=True)
+    mailing_id = fields.Many2one("mailing.mailing", string="Generated Mailing", readonly=True, ondelete="set null")
+    note = fields.Char(string="Details", readonly=True)

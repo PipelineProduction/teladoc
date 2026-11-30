@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_member_removal_list" model="ir.ui.view">
+        <field name="name">drip.member.removal.list</field>
+        <field name="model">drip.member.removal</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="removal_mode"/>
+                <field name="import_status"/>
+                <field name="import_date"/>
+                <field name="total_records"/>
+                <field name="removed_contacts"/>
+                <field name="not_found"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_member_removal_form" model="ir.ui.view">
+        <field name="name">drip.member.removal.form</field>
+        <field name="model">drip.member.removal</field>
+        <field name="arch" type="xml">
+            <form string="Member Removal">
+                <header>
+                    <button name="action_process_removal" type="object" string="Process Removals" class="btn-danger" confirm="Process member removals for matching rows?"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Removal Batch Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="import_file" filename="import_filename"/>
+                            <field name="import_filename" invisible="1"/>
+                            <field name="removal_mode"/>
+                            <field name="confirm_permanent_delete" invisible="removal_mode != 'permanent_delete'"/>
+                            <field name="import_status"/>
+                        </group>
+                        <group>
+                            <field name="total_records"/>
+                            <field name="removed_contacts"/>
+                            <field name="not_found"/>
+                            <field name="import_date"/>
+                        </group>
+                    </group>
+                    <field name="error_message"/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_member_removal" model="ir.actions.act_window">
+        <field name="name">Member Removal</field>
+        <field name="res_model">drip.member.removal</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

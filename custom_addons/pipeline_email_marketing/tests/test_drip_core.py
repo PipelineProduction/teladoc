@@ -1,0 +1,270 @@
+import base64
+import json
+from datetime import timedelta
+from unittest.mock import MagicMock, patch
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from odoo import fields
+from odoo.exceptions import UserError, ValidationError
+from odoo.tests import TransactionCase, tagged
+
+
+@tagged("post_install", "-at_install")
+class TestPipelineEmailMarketingCore(TransactionCase):
+    def test_models_and_menus_loaded(self):
+        for model_name in (
+            "drip.product.mapping",
+            "drip.mailing.list.rule",
+            "drip.gsheet.connection",
+            "drip.gsheet.sync.rule",
+            "drip.gsheet.mapping",
+            "drip.gsheet.queue",
+            "drip.eligibility.import",
+            "drip.registration.import",
+            "drip.member.removal",
+            "drip.action.group",
+            "drip.action.group.step",
+            "drip.action.group.schedule",
+            "drip.action.group.schedule.line",
+            "drip.schedule.action.group.wizard",
+            "drip.rebuild.mailing.lists.wizard",
+        ):
+            self.assertIn(model_name, self.env)
+
+        root_menu = self.env.ref("pipeline_email_marketing.menu_drip_process_root", raise_if_not_found=False)
+        self.assertTrue(root_menu)
+        self.assertEqual(root_menu.name, "Pipeline Email marketing")
+
+    def test_dynamic_list_rules_and_rebuild_preserves_opt_out(self):
+        List = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Rule = self.env["drip.mailing.list.rule"]
+        Rebuild = self.env["drip.rebuild.mailing.lists.wizard"]
+
+        reg_list = List.create({"name": "Client B Registered"})
+        seg_a_list = List.create({"name": "Client B Segment A"})
+
+        c1 = Contact.create({
+            "name": "Alice",
+            "email": "alice@clientb.com",
+            "x_drip_is_active_member": True,
+            "x_drip_app_registered": "Yes",
+            "x_drip_cohort_group": "Segment A",
+        })
+        c2 = Contact.create({
+            "name": "Bob",
+            "email": "bob@clientb.com",
+            "x_drip_is_active_member": False,
+            "x_drip_app_registered": "Yes",
+            "x_drip_cohort_group": "Segment A",
+        })
+        # Stale contact that should be removed during rebuild
+        stale = Contact.create({
+            "name": "Stale",
+            "email": "stale@clientb.com",
+            "x_drip_is_active_member": True,
+            "x_drip_app_registered": "No",
+            "list_ids": [(4, reg_list.id)],
+        })
+        # Mark Alice opted out on reg_list to ensure rebuild preserves subscription opt_out
+        c1.write({"list_ids": [(4, reg_list.id)]})
+        c1.subscription_list_ids.filtered(lambda s: s.list_id == reg_list).write({"opt_out": True})
+
+        r_reg = Rule.create({
+            "name": "Registered Rule",
+            "mailing_list_id": reg_list.id,
+            "require_active_member": True,
+            "filter_domain": "[('x_drip_app_registered', '=', 'Yes')]",
+        })
+        r_seg = Rule.create({
+            "name": "Segment A Rule",
+            "mailing_list_id": seg_a_list.id,
+            "require_active_member": True,
+            "filter_domain": "[('x_drip_cohort_group', '=', 'Segment A')]",
+        })
+
+        wiz = Rebuild.create({"rule_ids": [(6, 0, [r_reg.id, r_seg.id])]})
+        wiz.action_rebuild_lists()
+        self.assertEqual(wiz.state, "done")
+        self.assertIn(c1.id, reg_list.contact_ids.ids)
+        self.assertNotIn(c2.id, reg_list.contact_ids.ids)
+        self.assertNotIn(stale.id, reg_list.contact_ids.ids)
+        self.assertIn(c1.id, seg_a_list.contact_ids.ids)
+        self.assertTrue(c1.subscription_list_ids.filtered(lambda s: s.list_id == reg_list).opt_out)
+
+    def test_imports_product_mapping_and_removal(self):
+        Product = self.env["drip.product.mapping"]
+        List = self.env["mailing.list"]
+        Rule = self.env["drip.mailing.list.rule"]
+        Contact = self.env["mailing.contact"]
+
+        seg_list = List.create({"name": "All Gold Members"})
+        Product.create({
+            "name": "G01",
+            "product_value": "client-gold-01",
+            "cohort_name": "Gold",
+            "target_mailing_list_id": seg_list.id,
+        })
+        Rule.create({
+            "name": "Registered Global",
+            "default_list_name": "Registered Members Global",
+            "require_active_member": True,
+            "filter_domain": "[('x_drip_app_registered', '=', 'Yes')]",
+            "auto_assign_on_import": True,
+        })
+
+        elig_csv = "email,first_name,last_name,language,product_code\nuser1@clientc.com,Cara,Lopez,spanish,client-gold-01\n"
+        elig_batch = self.env["drip.eligibility.import"].create({
+            "name": "Week 1 Eligibility",
+            "import_file": base64.b64encode(elig_csv.encode("utf-8")),
+            "list_name_pattern": "Launch Cohort {launch_date}",
+        })
+        elig_batch.action_process_import()
+        self.assertEqual(elig_batch.import_status, "Completed")
+        c = Contact.search([("email", "=", "user1@clientc.com")], limit=1)
+        self.assertTrue(c)
+        self.assertEqual(c.x_drip_language, "Spanish")
+        self.assertEqual(c.x_drip_cohort_group, "Gold")
+        self.assertIn(seg_list.id, c.list_ids.ids)
+
+        reg_csv = "Client email,Product Code,Client Name,Client Surname,Client Created Date\nuser1@clientc.com,client-gold-01,Cara,Lopez,2026-11-30\n"
+        reg_batch = self.env["drip.registration.import"].create({
+            "name": "Week 1 Registration",
+            "import_file": base64.b64encode(reg_csv.encode("utf-8")),
+            "push_to_gsheet": False,
+        })
+        reg_batch.action_process_import()
+        self.assertEqual(reg_batch.import_status, "completed")
+        self.assertEqual(c.x_drip_app_registered, "Yes")
+        self.assertIn("Registered Members Global", c.list_ids.mapped("name"))
+
+        rem_csv = "Email,Member Status\nuser1@clientc.com,Remove\n"
+        rem_batch = self.env["drip.member.removal"].create({
+            "name": "Removal Test",
+            "import_file": base64.b64encode(rem_csv.encode("utf-8")),
+            "removal_mode": "soft_status",
+        })
+        rem_batch.action_process_removal()
+        self.assertEqual(rem_batch.removed_contacts, 1)
+        self.assertFalse(c.x_drip_is_active_member)
+        self.assertEqual(c.x_drip_member_status, "Removed")
+
+    def test_action_group_custom_interval_and_catchup(self):
+        ActionGroup = self.env["drip.action.group"]
+        List = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        Wizard = self.env["drip.schedule.action.group.wizard"]
+
+        tmpl = Mailing.create({
+            "subject": "Welcome Step 1",
+            "is_template": True,
+            "body_html": "<p>Hello</p>",
+            "body_arch": "<p>Hello</p>",
+        })
+        src_list = List.create({"name": "Client B Launch List"})
+        dest_list = List.create({"name": "Client B Followup"})
+        c_elig = Contact.create({"name": "Elig", "email": "elig@clientb.com", "list_ids": [(4, src_list.id)], "x_drip_app_registered": "No"})
+        Contact.create({"name": "Reg", "email": "reg@clientb.com", "list_ids": [(4, src_list.id)], "x_drip_app_registered": "Yes"})
+
+        ag = ActionGroup.create({
+            "name": "Client B Onboarding",
+            "exclude_registered": True,
+            "exclusion_domain": "[('x_drip_app_registered', '!=', 'Yes')]",
+            "step_ids": [
+                (0, 0, {"sequence": 10, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 7}),
+                (0, 0, {"sequence": 20, "action_type": "add_to_list", "target_mailing_list_id": dest_list.id, "delay_days": 0}),
+            ],
+        })
+
+        wiz = Wizard.create({
+            "mailing_list_id": src_list.id,
+            "action_group_id": ag.id,
+            "schedule_type": "now",
+            "custom_interval_minutes": 10,
+        })
+        self.assertIn("+10 min", wiz.summary_html)
+        action = wiz.action_schedule()
+        sched = self.env["drip.action.group.schedule"].browse(action["res_id"])
+        self.assertEqual(sched.state, "running")
+        self.assertEqual(sched.current_step, 1)
+        delta = sched.next_execution_date - fields.Datetime.now()
+        self.assertGreaterEqual(delta, timedelta(minutes=8))
+        self.assertLessEqual(delta, timedelta(minutes=11))
+
+        # Backdate next_execution_date to simulate wake-up overdue catch-up
+        sched.write({"next_execution_date": fields.Datetime.now() - timedelta(minutes=5)})
+        sched.action_process_due_campaigns()
+        self.assertEqual(sched.state, "completed")
+        self.assertIn(dest_list.id, c_elig.list_ids.ids)
+
+        with self.assertRaises(ValidationError):
+            sched.write({"custom_interval_minutes": -1})
+
+    def test_gsheet_connection_service_account_push_and_rule_based_pull(self):
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = private_key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption(),
+        ).decode("ascii")
+        sa_json = json.dumps({
+            "client_email": "sync@test-project.iam.gserviceaccount.com",
+            "private_key": pem,
+            "token_uri": "https://oauth2.googleapis.com/token",
+        })
+
+        conn = self.env["drip.gsheet.connection"].create({
+            "name": "Client B Tracker",
+            "auth_type": "service_account",
+            "spreadsheet_url": "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit#gid=0",
+            "service_account_json": sa_json,
+        })
+        self.assertEqual(conn.spreadsheet_id, "1AbCdEfGhIjKlMnOpQrStUvWxYz")
+        self.assertEqual(conn.service_account_email, "sync@test-project.iam.gserviceaccount.com")
+        assertion = conn._mint_jwt_assertion(conn._parse_service_account_data())
+        self.assertEqual(len(assertion.split(".")), 3)
+
+        target_list = self.env["mailing.list"].create({"name": "Pulled Leads"})
+        email_field = self.env["ir.model.fields"].search([("model", "=", "mailing.contact"), ("name", "=", "email")], limit=1)
+        fname_field = self.env["ir.model.fields"].search([("model", "=", "mailing.contact"), ("name", "=", "x_drip_first_name")], limit=1)
+
+        rule_upsert = self.env["drip.gsheet.sync.rule"].create({
+            "name": "Pull Leads Upsert",
+            "connection_id": conn.id,
+            "worksheet_name": "Leads",
+            "direction": "bidirectional",
+            "pull_target_mode": "upsert_contacts",
+            "pull_mailing_list_id": target_list.id,
+            "match_sheet_header": "Email",
+            "match_key_field_id": email_field.id,
+            "mapping_ids": [
+                (0, 0, {"sequence": 10, "sheet_header": "Email", "contact_field_id": email_field.id, "transform": "lower", "is_key": True}),
+                (0, 0, {"sequence": 20, "sheet_header": "First Name", "contact_field_id": fname_field.id}),
+            ],
+        })
+
+        mock_token_resp = MagicMock()
+        mock_token_resp.raise_for_status = MagicMock()
+        mock_token_resp.json.return_value = {"access_token": "tok_123"}
+
+        mock_get_resp = MagicMock()
+        mock_get_resp.ok = True
+        mock_get_resp.content = b"{}"
+        mock_get_resp.json.return_value = {
+            "values": [
+                ["Email", "First Name"],
+                ["LEAD1@CLIENTB.COM", "Jordan"],
+            ]
+        }
+
+        with patch("odoo.addons.pipeline_email_marketing.models.gsheet_connection.requests.post", return_value=mock_token_resp), \
+             patch("odoo.addons.pipeline_email_marketing.models.gsheet_connection.requests.request", return_value=mock_get_resp):
+            rule_upsert.action_pull_now()
+
+        pulled = self.env["mailing.contact"].search([("email", "=", "lead1@clientb.com")], limit=1)
+        self.assertTrue(pulled)
+        self.assertEqual(pulled.x_drip_first_name, "Jordan")
+        self.assertIn(target_list.id, pulled.list_ids.ids)

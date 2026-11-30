@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="ir_cron_drip_gsheet_queue" model="ir.cron">
+        <field name="name">Pipeline Email Marketing: Process Google Sheets Queue</field>
+        <field name="model_id" ref="model_drip_gsheet_queue"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_send_queue()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+
+    <record id="ir_cron_drip_gsheet_auto_sync" model="ir.cron">
+        <field name="name">Pipeline Email Marketing: Run Auto Google Sheet Sync Rules</field>
+        <field name="model_id" ref="model_drip_gsheet_sync_rule"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_run_auto_sync()</field>
+        <field name="interval_number">15</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+
+    <record id="ir_cron_drip_action_group_scheduler" model="ir.cron">
+        <field name="name">Pipeline Email Marketing: Process Scheduled Action Groups</field>
+        <field name="model_id" ref="model_drip_action_group_schedule"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_process_scheduled_action_groups()</field>
+        <field name="interval_number">15</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
+</odoo>

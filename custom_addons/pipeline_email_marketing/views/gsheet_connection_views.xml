@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_gsheet_connection_list" model="ir.ui.view">
+        <field name="name">drip.gsheet.connection.list</field>
+        <field name="model">drip.gsheet.connection</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="name"/>
+                <field name="auth_type"/>
+                <field name="spreadsheet_id"/>
+                <field name="last_tested_at"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_gsheet_connection_form" model="ir.ui.view">
+        <field name="name">drip.gsheet.connection.form</field>
+        <field name="model">drip.gsheet.connection</field>
+        <field name="arch" type="xml">
+            <form string="Google Sheet Connection">
+                <header>
+                    <button name="action_test_connection" type="object" string="Test Connection &amp; Load Worksheets" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Connection Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Spreadsheet">
+                            <field name="auth_type"/>
+                            <field name="spreadsheet_url" invisible="auth_type != 'service_account'" placeholder="https://docs.google.com/spreadsheets/d/..."/>
+                            <field name="spreadsheet_id" invisible="auth_type != 'service_account'"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Authentication">
+                            <field name="service_account_email" invisible="auth_type != 'service_account'" readonly="1"/>
+                            <field name="webhook_url" invisible="auth_type != 'webhook'" placeholder="https://script.google.com/macros/s/.../exec"/>
+                            <field name="webhook_secret" invisible="auth_type != 'webhook'" password="True"/>
+                            <field name="last_tested_at" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Google Service Account Credentials" invisible="auth_type != 'service_account'">
+                        <field name="service_account_json" placeholder="Paste Google Service Account JSON key here..."/>
+                    </group>
+                    <group string="Discovered Worksheet Tabs" invisible="auth_type != 'service_account'">
+                        <field name="available_worksheets" readonly="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Worksheet Sync Rules">
+                            <field name="sync_rule_ids">
+                                <list>
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="name"/>
+                                    <field name="worksheet_name"/>
+                                    <field name="direction"/>
+                                    <field name="pull_target_mode"/>
+                                    <field name="auto_sync_cron"/>
+                                    <field name="last_sync_at"/>
+                                    <field name="active"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_gsheet_connection" model="ir.actions.act_window">
+        <field name="name">Google Sheet Connections</field>
+        <field name="res_model">drip.gsheet.connection</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_drip_gsheet_sync_rule_list" model="ir.ui.view">
+        <field name="name">drip.gsheet.sync.rule.list</field>
+        <field name="model">drip.gsheet.sync.rule</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="connection_id"/>
+                <field name="worksheet_name"/>
+                <field name="direction"/>
+                <field name="pull_target_mode"/>
+                <field name="auto_sync_cron"/>
+                <field name="last_sync_at"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_gsheet_sync_rule_form" model="ir.ui.view">
+        <field name="name">drip.gsheet.sync.rule.form</field>
+        <field name="model">drip.gsheet.sync.rule</field>
+        <field name="arch" type="xml">
+            <form string="Worksheet Sync Rule">
+                <header>
+                    <button name="action_load_sheet_headers" type="object" string="Load Headers from Sheet" class="btn-secondary"/>
+                    <button name="action_pull_now" type="object" string="Pull Now" class="btn-primary" invisible="direction == 'push'"/>
+                    <button name="action_push_now" type="object" string="Push Now" class="btn-primary" invisible="direction == 'pull'"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Sync Rule Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Worksheet &amp; Direction">
+                            <field name="connection_id"/>
+                            <field name="worksheet_name"/>
+                            <field name="direction"/>
+                            <field name="auto_sync_cron"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Matching &amp; Status">
+                            <field name="match_sheet_header"/>
+                            <field name="match_key_field_id"/>
+                            <field name="last_sync_at" readonly="1"/>
+                            <field name="last_sync_summary" readonly="1"/>
+                        </group>
+                    </group>
+                    <group string="Push Configuration" invisible="direction == 'pull'">
+                        <field name="push_source_mode"/>
+                        <field name="push_domain" widget="domain" options="{'model': 'mailing.contact'}" invisible="push_source_mode != 'contacts'"/>
+                    </group>
+                    <group string="Pull Configuration" invisible="direction == 'push'">
+                        <field name="pull_target_mode"/>
+                        <field name="pull_mailing_list_id" invisible="pull_target_mode != 'upsert_contacts'"/>
+                    </group>
+                    <notebook>
+                        <page string="Column Mappings">
+                            <field name="mapping_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="sheet_header"/>
+                                    <field name="contact_field_id"/>
+                                    <field name="contact_field_name" optional="hide"/>
+                                    <field name="transform"/>
+                                    <field name="is_key"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_gsheet_sync_rule" model="ir.actions.act_window">
+        <field name="name">Google Sheet Sync Rules</field>
+        <field name="res_model">drip.gsheet.sync.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_drip_gsheet_queue_list" model="ir.ui.view">
+        <field name="name">drip.gsheet.queue.list</field>
+        <field name="model">drip.gsheet.queue</field>
+        <field name="arch" type="xml">
+            <list>
+                <header>
+                    <button name="action_process_queue" type="object" string="Sync Pending Queue" class="oe_highlight"/>
+                </header>
+                <field name="email"/>
+                <field name="sync_rule_id"/>
+                <field name="registration_date"/>
+                <field name="phone"/>
+                <field name="access_code"/>
+                <field name="sent" widget="boolean_toggle"/>
+                <field name="retry_count"/>
+                <field name="last_error" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_gsheet_queue_form" model="ir.ui.view">
+        <field name="name">drip.gsheet.queue.form</field>
+        <field name="model">drip.gsheet.queue</field>
+        <field name="arch" type="xml">
+            <form string="Google Sheet Sync Queue">
+                <header>
+                    <button name="action_send_now" type="object" string="Send to Google Sheet" class="oe_highlight" invisible="sent"/>
+                    <button name="action_send_now" type="object" string="Re-send to Google Sheet" invisible="not sent"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="sync_rule_id"/>
+                            <field name="contact_id"/>
+                            <field name="email"/>
+                        </group>
+                        <group>
+                            <field name="registration_date"/>
+                            <field name="phone"/>
+                            <field name="access_code"/>
+                            <field name="sent" widget="boolean_toggle"/>
+                            <field name="retry_count"/>
+                            <field name="last_error"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_gsheet_queue" model="ir.actions.act_window">
+        <field name="name">Google Sheet Sync Queue</field>
+        <field name="res_model">drip.gsheet.queue</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>
