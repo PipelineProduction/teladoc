@@ -158,6 +158,26 @@ class DripActionGroupSchedule(models.Model):
                 rec._log(_("Campaign resumed."))
         return True
 
+    def _is_in_test_mode(self):
+        return bool(
+            (hasattr(self.env.registry, "in_test_mode") and self.env.registry.in_test_mode())
+            or getattr(threading.current_thread(), "testing", False)
+        )
+
+    def _recover_aborted_transaction(self):
+        """Recover PostgreSQL cursor if an exception inside non-savepoint code aborted the transaction."""
+        if self._is_in_test_mode():
+            return False
+        try:
+            import psycopg2.extensions
+            cnx = getattr(self.env.cr, "_cnx", None)
+            if cnx and cnx.get_transaction_status() == psycopg2.extensions.TRANSACTION_STATUS_INERROR:
+                self.env.cr.rollback()
+                return True
+        except Exception:
+            pass
+        return False
+
     def _dispatch_mailing_sync(self, mailing):
         """Synchronously execute a mailing, force-send outgoing mail.mail rows, and return diagnostic summary."""
         mailing = mailing.sudo()
@@ -181,6 +201,9 @@ class DripActionGroupSchedule(models.Model):
                 outgoing.send()
             except Exception as send_exc:
                 _logger.warning("Direct mail.mail.send() warning for mailing %s: %s", mailing.id, send_exc)
+                self._recover_aborted_transaction()
+                if not mailing.exists():
+                    return _("Send aborted; transaction recovered cleanly")
 
         remaining = mailing._get_remaining_recipients() if hasattr(mailing, "_get_remaining_recipients") else []
         if not remaining and mailing.state in ("draft", "in_queue", "sending"):
@@ -301,15 +324,18 @@ class DripActionGroupSchedule(models.Model):
         if mail_server:
             mailing_vals["mail_server_id"] = mail_server.id
 
+        mailing_subject = template.subject
         new_mailing = template.copy(default=mailing_vals)
         new_mailing.write({"mailing_domain": repr(self._get_recipient_domain())})
 
         # Transition through Odoo's standard launch/queue setup first so recipients & dates are valid
         try:
-            new_mailing.action_launch()
+            with self.env.cr.savepoint():
+                new_mailing.action_launch()
         except Exception:
             try:
-                new_mailing.action_put_in_queue()
+                with self.env.cr.savepoint():
+                    new_mailing.action_put_in_queue()
             except Exception as exc2:
                 raise UserError(_("Failed to queue Step #%d mailing: %s") % (cycle_number, exc2))
 
@@ -321,21 +347,25 @@ class DripActionGroupSchedule(models.Model):
                 sync_note = f" | {sync_detail}"
             except Exception as exc:
                 _logger.warning("Synchronous dispatch failed for mailing %s (%s), left in queue", new_mailing.id, exc)
+                self._recover_aborted_transaction()
                 sync_note = _(" | Sync failed (%s)") % exc
 
-        if not immediate_mode or new_mailing.state == "in_queue":
+        mailing_exists = bool(new_mailing.exists())
+        mailing_state = new_mailing.state if mailing_exists else "unknown"
+        if not immediate_mode or mailing_state == "in_queue":
             for cron_xmlid in ("mass_mailing.ir_cron_mass_mailing_queue", "mail.ir_cron_mail_scheduler_action"):
                 try:
-                    cron = self.env.ref(cron_xmlid, raise_if_not_found=False)
-                    if cron:
-                        cron._trigger()
+                    with self.env.cr.savepoint():
+                        cron = self.env.ref(cron_xmlid, raise_if_not_found=False)
+                        if cron:
+                            cron._trigger()
                 except Exception:
                     pass
 
         self._log(_(
             "Cycle %d: Created mailing '%s' (ID %d) for %d eligible recipients%s."
-        ) % (cycle_number, new_mailing.subject, new_mailing.id, len(eligible_contacts), sync_note))
-        return new_mailing
+        ) % (cycle_number, mailing_subject, new_mailing.id if mailing_exists else 0, len(eligible_contacts), sync_note))
+        return new_mailing if mailing_exists else False
 
     def _execute_single_step(self, step, cycle_number):
         self.ensure_one()
@@ -453,10 +483,7 @@ class DripActionGroupSchedule(models.Model):
     def _cron_process_scheduled_action_groups(self):
         now = fields.Datetime.now()
         due_campaigns = self.search([("state", "=", "running"), ("next_execution_date", "<=", now)])
-        in_test = bool(
-            (hasattr(self.env.registry, "in_test_mode") and self.env.registry.in_test_mode())
-            or getattr(threading.current_thread(), "testing", False)
-        )
+        in_test = self._is_in_test_mode()
         processed = 0
         for campaign in due_campaigns:
             if in_test:

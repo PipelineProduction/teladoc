@@ -1,8 +1,11 @@
+import logging
 import os
 import re
 import urllib.parse
 from odoo import fields, models, _
 from .mailing_contact import normalize_aetna_language
+
+_logger = logging.getLogger(__name__)
 
 STATIC_EMAIL_IMG_BASE = "/pipeline_email_marketing/static/src/img/email"
 LEGACY_STATIC_IMG_BASE = "/vhealth_email_marketing/static/src/img/email"
@@ -365,6 +368,8 @@ def _body_html_needs_clean_rebuild(body_arch, body_html):
 
 def _rebuild_clean_body_html_sql(env, rec):
     """Rebuild Gmail-safe QWeb body_html from body_arch via SQL so fields.Html sanitization cannot strip <t> tags."""
+    if not isinstance(rec.id, int):
+        return False
     rebuilt = fix_odoo_email_html_for_gmail(rec.body_arch)
     if rebuilt and rebuilt != rec.body_html:
         env.cr.execute(
@@ -417,21 +422,23 @@ class MailingMailing(models.Model):
         # strict equality templates (e.g. object.x_studio_aetna_language == 'English').
         if res_ids and any(m.mailing_model_real == "mailing.contact" for m in self):
             try:
-                contacts = self.env["mailing.contact"].sudo().browse(list(res_ids)).exists()
-                for c in contacts:
-                    if c.x_studio_aetna_language not in ("English", "Spanish"):
-                        c.write({"x_studio_aetna_language": normalize_aetna_language(c.x_studio_aetna_language)})
-            except Exception:
-                pass
+                with self.env.cr.savepoint():
+                    contacts = self.env["mailing.contact"].sudo().browse(list(res_ids)).exists()
+                    for c in contacts:
+                        if c.x_studio_aetna_language not in ("English", "Spanish"):
+                            c.write({"x_studio_aetna_language": normalize_aetna_language(c.x_studio_aetna_language)})
+            except Exception as exc:
+                _logger.warning("Contact language normalization skipped before render: %s", exc)
         # Replace Odoo WYSIWYG ToInline bloat (design-element in body, max-width:1320px, o_stacking_wrapper)
         # or stripped QWeb in body_html using clean Gmail-table conversion of body_arch via SQL before rendering.
         if field == "body_html" and not getattr(self.env.cr, "readonly", False):
             for rec in self:
                 try:
-                    if _body_html_needs_clean_rebuild(rec.body_arch, rec.body_html):
-                        _rebuild_clean_body_html_sql(self.env, rec)
-                except Exception:
-                    pass
+                    if isinstance(rec.id, int) and _body_html_needs_clean_rebuild(rec.body_arch, rec.body_html):
+                        with self.env.cr.savepoint():
+                            _rebuild_clean_body_html_sql(self.env, rec)
+                except Exception as exc:
+                    _logger.warning("Clean body_html rebuild skipped for mailing %s: %s", rec.id, exc)
         # Never write body_arch/body_html via ORM before QWeb evaluation: writing body_html via ORM
         # invokes Odoo HTML sanitization and strips <t t-if>/<t t-else> blocks.
         res = super()._render_field(field, res_ids, *args, **kwargs)
