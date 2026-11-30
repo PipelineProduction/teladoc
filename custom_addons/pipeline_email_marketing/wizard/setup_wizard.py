@@ -4,9 +4,28 @@ from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from ..models.imports import _get_or_create_list
-from ..models.mailing_contact import LEGACY_CONTACT_FIELD_MAP
 
 _logger = logging.getLogger(__name__)
+
+DRIP_TO_STUDIO_FIELD_MAP = {
+    "x_drip_is_active_member": "x_studio_vhealth_contact",
+    "x_drip_member_status": "x_studio_aetna_member_status",
+    "x_drip_cohort_group": "x_studio_cohort_group",
+    "x_drip_first_name": "x_studio_first_name",
+    "x_drip_last_name": "x_studio_last_name",
+    "x_drip_language": "x_studio_aetna_language",
+    "x_drip_access_code": "x_studio_aetna_access_code",
+    "x_drip_member_effective_date": "x_studio_member_effective_date",
+    "x_drip_product_ids": "x_studio_products_2",
+    "x_drip_app_registered": "x_studio_app_registered",
+    "x_drip_unique_registered": "x_studio_app_unique_registered",
+    "x_drip_location_qualified": "x_studio_location_us_or_canada",
+    "x_drip_check_for_engagement": "x_studio_check_for_engagement",
+    "x_drip_status_live": "x_studio_aetna_status_live",
+    "x_drip_registration_date": "x_studio_registration_date",
+    "x_drip_launch_date": "x_studio_launch_date",
+    "x_drip_member_id": "x_studio_member_id",
+}
 
 DEFAULT_PRODUCT_LINES = "\n".join([
     "001|prod-001|TH + MH|All Contacts - TH + MH",
@@ -129,7 +148,7 @@ class DripSetupWizard(models.TransientModel):
         Mailing = self.env["mailing.mailing"].sudo()
         EngField = self.env["ir.model.fields"].sudo().search([
             ("model", "=", "mailing.contact"),
-            ("name", "=", "x_drip_check_for_engagement"),
+            ("name", "=", "x_studio_check_for_engagement"),
         ], limit=1)
 
         notes = []
@@ -140,7 +159,7 @@ class DripSetupWizard(models.TransientModel):
         )
         notes.append(f"Live List Rule '{self.live_list_name}': {'created' if created else 'updated'}")
 
-        reg_domain = "[('x_drip_location_qualified', '=', True), '|', ('x_drip_unique_registered', '=', 'Yes'), ('x_drip_app_registered', '=', 'Yes')]"
+        reg_domain = "[('x_studio_location_us_or_canada', '=', True), '|', ('x_studio_app_unique_registered', '=', 'Yes'), ('x_studio_app_registered', '=', 'Yes')]"
         _reg_rule, created = self._ensure_list_rule(
             "All Registered Members", self.registered_list_name, reg_domain, seq=20, require_active=True, auto_import=True, sync_removals=True
         )
@@ -179,7 +198,7 @@ class DripSetupWizard(models.TransientModel):
                 self._ensure_list_rule(
                     f"Cohort - {cohort}",
                     list_name,
-                    repr([("x_drip_cohort_group", "=", cohort)]),
+                    repr([("x_studio_cohort_group", "=", cohort)]),
                     seq=20 + seq,
                     require_active=True,
                     auto_import=True,
@@ -195,7 +214,7 @@ class DripSetupWizard(models.TransientModel):
                 "name": self.action_group_name,
                 "code": "onboarding_launch",
                 "exclude_registered": True,
-                "exclusion_domain": "[('x_drip_app_registered', '!=', 'Yes')]",
+                "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes')]",
                 "description": _("Multi-step launch drip sequence excluding registered contacts."),
             })
 
@@ -211,7 +230,7 @@ class DripSetupWizard(models.TransientModel):
                 (10, "send_email", self.email_1_subject, self.step_delay_days, False, False, False),
                 (20, "send_email", self.email_2_subject, self.step_delay_days, False, False, False),
                 (30, "send_email", self.email_3_subject, self.step_delay_days, False, False, False),
-                (40, "update_contact", False, 0, EngField.id if EngField else False, "x_drip_check_for_engagement", "True"),
+                (40, "update_contact", False, 0, EngField.id if EngField else False, "x_studio_check_for_engagement", "True"),
                 (50, "send_email", self.email_4_subject, self.step_delay_days, False, False, False),
                 (60, "add_to_list", False, 0, False, False, False),
             ]
@@ -272,34 +291,13 @@ class DripSetupWizard(models.TransientModel):
         }
 
     def action_migrate_legacy_db(self):
-        """Migrate any legacy Studio/previous-module tables & fields on this DB into Pipeline Email marketing."""
+        """Migrate any legacy previous-module tables & records on this DB into Pipeline Email marketing."""
         self.ensure_one()
-        Contact = self.env["mailing.contact"].sudo()
         Product = self.env["drip.product.mapping"].sudo()
         Queue = self.env["drip.gsheet.queue"].sudo()
         notes = []
 
-        # 1. Migrate mailing_contact x_studio_* -> x_drip_* when columns exist in SQL
-        mc_cols = self._existing_columns("mailing_contact")
-        field_map = LEGACY_CONTACT_FIELD_MAP
-        present_src = [src for src in field_map if src in mc_cols]
-        if present_src:
-            select_sql = ", ".join(f'"{c}"' for c in present_src)
-            self.env.cr.execute(f'SELECT id, {select_sql} FROM mailing_contact')
-            migrated_contacts = 0
-            for row in self.env.cr.fetchall():
-                cid = row[0]
-                vals = {}
-                for idx, src in enumerate(present_src, start=1):
-                    val = row[idx]
-                    if val is not None and val is not False and val != "":
-                        vals[field_map[src]] = val
-                if vals:
-                    Contact.browse(cid).write(vals)
-                    migrated_contacts += 1
-            notes.append(f"Migrated fields on {migrated_contacts} contact(s)")
-
-        # 2. Migrate legacy x_product_number table
+        # 1. Migrate legacy x_product_number table
         if self._table_exists("x_product_number"):
             p_cols = self._existing_columns("x_product_number")
             val_col = "x_studio_product_value" if "x_studio_product_value" in p_cols else "x_name"
@@ -312,7 +310,7 @@ class DripSetupWizard(models.TransientModel):
                     cnt += 1
             notes.append(f"Migrated {cnt} product mapping(s)")
 
-        # 3. Migrate legacy Google Sheet Queue & webhook URL
+        # 2. Migrate legacy Google Sheet Queue
         if self._table_exists("x_google_sheet_registr"):
             q_cols = self._existing_columns("x_google_sheet_registr")
             needed = [c for c in ("x_studio_email", "x_studio_registration_date", "x_studio_prefix_phone", "x_studio_access_code", "x_studio_sent", "retry_count", "last_error") if c in q_cols]
@@ -335,14 +333,14 @@ class DripSetupWizard(models.TransientModel):
                         q_cnt += 1
                 notes.append(f"Migrated {q_cnt} Google Sheet queue row(s)")
 
-        # 4. Also apply standard rules/config if none exist yet
+        # 3. Also apply standard rules/config if none exist yet
         if not self.env["drip.mailing.list.rule"].sudo().search([], limit=1):
             self.action_apply_standard_config()
             notes.append("Applied starter Mailing List Rules and Action Group")
 
         disabled_views = self._cleanup_orphaned_legacy_views()
         if disabled_views:
-            notes.append(f"Deactivated {disabled_views} orphaned legacy view(s)")
+            notes.append(f"Cleaned {disabled_views} orphaned legacy view(s)")
 
         if not notes:
             notes.append("No legacy tables/records required migration.")
@@ -359,12 +357,17 @@ class DripSetupWizard(models.TransientModel):
             "target": "new",
         }
 
+    def _replace_drip_names(self, text):
+        if not text or "x_drip_" not in text:
+            return text
+        out = text
+        for old_name, new_name in DRIP_TO_STUDIO_FIELD_MAP.items():
+            out = re.sub(rf"\b{re.escape(old_name)}\b", new_name, out)
+        return out
+
     @api.model
     def _cleanup_orphaned_legacy_views(self):
-        """Deactivate inherited views referencing undefined legacy fields (e.g. after switching apps)."""
-        if "mailing.contact" not in self.env or "x_studio_vhealth_contact" in self.env["mailing.contact"]._fields:
-            return 0
-
+        """Deactivate orphaned vhealth_email_marketing views/crons and align stored domains with x_studio_*."""
         View = self.env["ir.ui.view"].sudo()
         IMD = self.env["ir.model.data"].sudo()
         Cron = self.env["ir.cron"].sudo()
@@ -421,16 +424,18 @@ class DripSetupWizard(models.TransientModel):
         if legacy_cron_ids:
             Cron.browse(legacy_cron_ids).exists().write({"active": False})
 
-        # Normalize any stored mailing.mailing templates still referencing x_studio_* fields
-        if "mailing.mailing" in self.env:
-            legacy_mailings = self.env["mailing.mailing"].sudo().search([
-                "|", "|",
-                ("body_html", "ilike", "x_studio_"),
-                ("body_arch", "ilike", "x_studio_"),
-                ("subject", "ilike", "x_studio_"),
-            ])
-            if legacy_mailings:
-                legacy_mailings._ensure_qweb_fields_normalized()
+        # Align any action group / list rule / sync rule created earlier with x_drip_* names back to x_studio_*
+        Field = self.env["ir.model.fields"].sudo()
+        for ag in self.env["drip.action.group"].sudo().search([("exclusion_domain", "ilike", "x_drip_")]):
+            ag.write({"exclusion_domain": self._replace_drip_names(ag.exclusion_domain)})
+        for rule in self.env["drip.mailing.list.rule"].sudo().search([("filter_domain", "ilike", "x_drip_")]):
+            rule.write({"filter_domain": self._replace_drip_names(rule.filter_domain)})
+        for gs_rule in self.env["drip.gsheet.sync.rule"].sudo().search([("push_domain", "ilike", "x_drip_")]):
+            gs_rule.write({"push_domain": self._replace_drip_names(gs_rule.push_domain)})
+        for step in self.env["drip.action.group.step"].sudo().search([("field_name", "in", list(DRIP_TO_STUDIO_FIELD_MAP))]):
+            new_fname = DRIP_TO_STUDIO_FIELD_MAP.get(step.field_name)
+            fid = Field.search([("model", "=", "mailing.contact"), ("name", "=", new_fname)], limit=1)
+            step.write({"field_name": new_fname, "field_id": fid.id if fid else step.field_id.id})
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):
@@ -443,23 +448,17 @@ class DripSetupWizard(models.TransientModel):
 
     @api.model
     def _ensure_clean_legacy_views(self):
-        """Fast guard run before view load; cleans orphaned legacy views only when detected."""
+        """Fast guard run before view load; cleans orphaned vhealth views only when detected."""
         self.env.cr.execute(
             """
             SELECT 1
               FROM ir_ui_view v
+              JOIN ir_model_data imd ON imd.model = 'ir.ui.view' AND imd.res_id = v.id
              WHERE v.active = true
                AND v.model IN ('mailing.contact', 'mailing.list', 'mailing.mailing')
-               AND (v.arch_db::text ILIKE %s OR v.arch_db::text ILIKE %s)
-               AND NOT EXISTS (
-                   SELECT 1 FROM ir_model_data imd
-                    WHERE imd.model = 'ir.ui.view'
-                      AND imd.res_id = v.id
-                      AND imd.module IN ('pipeline_email_marketing', 'mass_mailing', 'base', 'mail', 'web')
-               )
+               AND imd.module = 'vhealth_email_marketing'
              LIMIT 1
-            """,
-            ("%x_studio_%", "%vhealth%"),
+            """
         )
         if self.env.cr.fetchone():
             return self._cleanup_orphaned_legacy_views()

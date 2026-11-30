@@ -268,7 +268,7 @@ class DripGsheetSyncRule(models.Model):
     )
     push_domain = fields.Char(
         string="Push Contact Filter",
-        default="[('x_drip_app_registered', '=', 'Yes')]",
+        default="[('x_studio_app_registered', '=', 'Yes')]",
         help="Odoo domain evaluated on mailing.contact when Push Source is Mailing Contacts.",
     )
     pull_target_mode = fields.Selection(
@@ -361,7 +361,7 @@ class DripGsheetSyncRule(models.Model):
             key = header.lower()
             if key in existing_headers:
                 continue
-            matched = by_name.get(key) or by_name.get(f"x_drip_{key.replace(' ', '_')}") or by_label.get(key)
+            matched = by_name.get(key) or by_name.get(f"x_studio_{key.replace(' ', '_')}") or by_name.get(f"x_drip_{key.replace(' ', '_')}") or by_label.get(key)
             self.env["drip.gsheet.mapping"].create({
                 "rule_id": self.id,
                 "sequence": seq,
@@ -458,9 +458,9 @@ class DripGsheetSyncRule(models.Model):
                 [
                     c.email or "",
                     c.name or "",
-                    c.x_drip_cohort_group or "",
-                    c.x_drip_app_registered or "",
-                    str(c.x_drip_registration_date or ""),
+                    c.x_studio_cohort_group or "",
+                    c.x_studio_app_registered or "",
+                    str(c.x_studio_registration_date or ""),
                 ]
                 for c in contacts
             ]
@@ -659,8 +659,8 @@ class DripGsheetSyncRule(models.Model):
             elif key_field_name not in vals:
                 vals[key_field_name] = key_val
             if "name" not in vals:
-                first = vals.get("x_drip_first_name") or row_ci.get("first name") or ""
-                last = vals.get("x_drip_last_name") or row_ci.get("last name") or ""
+                first = vals.get("x_studio_first_name") or vals.get("x_drip_first_name") or row_ci.get("first name") or ""
+                last = vals.get("x_studio_last_name") or vals.get("x_drip_last_name") or row_ci.get("last name") or ""
                 vals["name"] = f"{first} {last}".strip() or vals.get("email") or key_val
 
             op = "=ilike" if Contact._fields[key_field_name].type == "char" else "="

@@ -87,9 +87,9 @@ class DripMemberRemoval(models.Model):
                                 contacts.unlink()
                             else:
                                 contacts.write({
-                                    "x_drip_member_status": "Removed",
-                                    "x_drip_is_active_member": False,
-                                    "x_drip_status_live": False,
+                                    "x_studio_aetna_member_status": "Removed",
+                                    "x_studio_vhealth_contact": False,
+                                    "x_studio_aetna_status_live": False,
                                 })
                                 removed += len(contacts)
                     except Exception as exc:

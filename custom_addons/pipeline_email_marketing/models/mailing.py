@@ -1,17 +1,5 @@
 import re
 from odoo import fields, models, _
-from .mailing_contact import LEGACY_CONTACT_FIELD_MAP
-
-_LEGACY_FIELD_RE = re.compile(
-    r"\b(" + "|".join(re.escape(k) for k in sorted(LEGACY_CONTACT_FIELD_MAP, key=len, reverse=True)) + r")\b"
-)
-
-
-def rewrite_legacy_qweb_fields(text):
-    """Map legacy Studio QWeb expressions (object.x_studio_*) to clean x_drip_* fields."""
-    if not text or "x_studio_" not in text:
-        return text
-    return _LEGACY_FIELD_RE.sub(lambda m: LEGACY_CONTACT_FIELD_MAP[m.group(1)], text)
 
 
 def _get_attr(tag, attr_name):
@@ -159,7 +147,6 @@ def _convert_o_layout_sections_to_gmail_table(html):
 def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
-    html = rewrite_legacy_qweb_fields(html)
     html = _convert_o_layout_sections_to_gmail_table(html)
     html = _propagate_colgroup_widths(html)
     html = _harden_gmail_inline_styles(html)
@@ -191,21 +178,7 @@ class MailingMailing(models.Model):
                     domain = expression.AND([domain, extra])
         return domain
 
-    def _ensure_qweb_fields_normalized(self):
-        """Rewrite any legacy x_studio_* field references in stored mailing fields before QWeb rendering."""
-        for rec in self:
-            vals = {}
-            for fname in ("subject", "body_arch", "body_html"):
-                raw = rec[fname]
-                if isinstance(raw, str) and "x_studio_" in raw:
-                    fixed = rewrite_legacy_qweb_fields(raw)
-                    if fixed != raw:
-                        vals[fname] = fixed
-            if vals:
-                rec.sudo().write(vals)
-
     def _render_field(self, field, res_ids, *args, **kwargs):
-        self._ensure_qweb_fields_normalized()
         res = super()._render_field(field, res_ids, *args, **kwargs)
         if field == "body_html" and isinstance(res, dict):
             for rec_id, val in list(res.items()):

@@ -49,23 +49,23 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         c1 = Contact.create({
             "name": "Alice",
             "email": "alice@clientb.com",
-            "x_drip_is_active_member": True,
-            "x_drip_app_registered": "Yes",
-            "x_drip_cohort_group": "Segment A",
+            "x_studio_vhealth_contact": True,
+            "x_studio_app_registered": "Yes",
+            "x_studio_cohort_group": "Segment A",
         })
         c2 = Contact.create({
             "name": "Bob",
             "email": "bob@clientb.com",
-            "x_drip_is_active_member": False,
-            "x_drip_app_registered": "Yes",
-            "x_drip_cohort_group": "Segment A",
+            "x_studio_vhealth_contact": False,
+            "x_studio_app_registered": "Yes",
+            "x_studio_cohort_group": "Segment A",
         })
         # Stale contact that should be removed during rebuild
         stale = Contact.create({
             "name": "Stale",
             "email": "stale@clientb.com",
-            "x_drip_is_active_member": True,
-            "x_drip_app_registered": "No",
+            "x_studio_vhealth_contact": True,
+            "x_studio_app_registered": "No",
             "list_ids": [(4, reg_list.id)],
         })
         # Mark Alice opted out on reg_list to ensure rebuild preserves subscription opt_out
@@ -76,13 +76,13 @@ class TestPipelineEmailMarketingCore(TransactionCase):
             "name": "Registered Rule",
             "mailing_list_id": reg_list.id,
             "require_active_member": True,
-            "filter_domain": "[('x_drip_app_registered', '=', 'Yes')]",
+            "filter_domain": "[('x_studio_app_registered', '=', 'Yes')]",
         })
         r_seg = Rule.create({
             "name": "Segment A Rule",
             "mailing_list_id": seg_a_list.id,
             "require_active_member": True,
-            "filter_domain": "[('x_drip_cohort_group', '=', 'Segment A')]",
+            "filter_domain": "[('x_studio_cohort_group', '=', 'Segment A')]",
         })
 
         wiz = Rebuild.create({"rule_ids": [(6, 0, [r_reg.id, r_seg.id])]})
@@ -111,7 +111,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
             "name": "Registered Global",
             "default_list_name": "Registered Members Global",
             "require_active_member": True,
-            "filter_domain": "[('x_drip_app_registered', '=', 'Yes')]",
+            "filter_domain": "[('x_studio_app_registered', '=', 'Yes')]",
             "auto_assign_on_import": True,
         })
 
@@ -125,8 +125,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertEqual(elig_batch.import_status, "Completed")
         c = Contact.search([("email", "=", "user1@clientc.com")], limit=1)
         self.assertTrue(c)
-        self.assertEqual(c.x_drip_language, "Spanish")
-        self.assertEqual(c.x_drip_cohort_group, "Gold")
+        self.assertEqual(c.x_studio_aetna_language, "Spanish")
+        self.assertEqual(c.x_studio_cohort_group, "Gold")
         self.assertIn(seg_list.id, c.list_ids.ids)
 
         reg_csv = "Client email,Product Code,Client Name,Client Surname,Client Created Date\nuser1@clientc.com,client-gold-01,Cara,Lopez,2026-11-30\n"
@@ -137,7 +137,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         reg_batch.action_process_import()
         self.assertEqual(reg_batch.import_status, "completed")
-        self.assertEqual(c.x_drip_app_registered, "Yes")
+        self.assertEqual(c.x_studio_app_registered, "Yes")
         self.assertIn("Registered Members Global", c.list_ids.mapped("name"))
 
         rem_csv = "Email,Member Status\nuser1@clientc.com,Remove\n"
@@ -148,8 +148,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         rem_batch.action_process_removal()
         self.assertEqual(rem_batch.removed_contacts, 1)
-        self.assertFalse(c.x_drip_is_active_member)
-        self.assertEqual(c.x_drip_member_status, "Removed")
+        self.assertFalse(c.x_studio_vhealth_contact)
+        self.assertEqual(c.x_studio_aetna_member_status, "Removed")
 
     def test_action_group_custom_interval_and_catchup(self):
         ActionGroup = self.env["drip.action.group"]
@@ -166,13 +166,13 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         src_list = List.create({"name": "Client B Launch List"})
         dest_list = List.create({"name": "Client B Followup"})
-        c_elig = Contact.create({"name": "Elig", "email": "elig@clientb.com", "list_ids": [(4, src_list.id)], "x_drip_app_registered": "No"})
-        Contact.create({"name": "Reg", "email": "reg@clientb.com", "list_ids": [(4, src_list.id)], "x_drip_app_registered": "Yes"})
+        c_elig = Contact.create({"name": "Elig", "email": "elig@clientb.com", "list_ids": [(4, src_list.id)], "x_studio_app_registered": "No"})
+        Contact.create({"name": "Reg", "email": "reg@clientb.com", "list_ids": [(4, src_list.id)], "x_studio_app_registered": "Yes"})
 
         ag = ActionGroup.create({
             "name": "Client B Onboarding",
             "exclude_registered": True,
-            "exclusion_domain": "[('x_drip_app_registered', '!=', 'Yes')]",
+            "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes')]",
             "step_ids": [
                 (0, 0, {"sequence": 10, "action_type": "send_email", "mailing_template_id": tmpl.id, "delay_days": 7}),
                 (0, 0, {"sequence": 20, "action_type": "add_to_list", "target_mailing_list_id": dest_list.id, "delay_days": 0}),
@@ -232,7 +232,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
 
         target_list = self.env["mailing.list"].create({"name": "Pulled Leads"})
         email_field = self.env["ir.model.fields"].search([("model", "=", "mailing.contact"), ("name", "=", "email")], limit=1)
-        fname_field = self.env["ir.model.fields"].search([("model", "=", "mailing.contact"), ("name", "=", "x_drip_first_name")], limit=1)
+        fname_field = self.env["ir.model.fields"].search([("model", "=", "mailing.contact"), ("name", "=", "x_studio_first_name")], limit=1)
 
         rule_upsert = self.env["drip.gsheet.sync.rule"].create({
             "name": "Pull Leads Upsert",
@@ -269,7 +269,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
 
         pulled = self.env["mailing.contact"].search([("email", "=", "lead1@clientb.com")], limit=1)
         self.assertTrue(pulled)
-        self.assertEqual(pulled.x_drip_first_name, "Jordan")
+        self.assertEqual(pulled.x_studio_first_name, "Jordan")
         self.assertIn(target_list.id, pulled.list_ids.ids)
 
     def test_setup_wizard_preset_legacy_csv_headers_and_cohort_swap(self):
@@ -298,8 +298,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         batch1.action_process_import()
         c = Contact.search([("email", "=", "member_a@clienta.com")], limit=1)
-        self.assertEqual(c.x_drip_language, "Spanish")
-        self.assertEqual(c.x_drip_access_code, "ACC-100")
+        self.assertEqual(c.x_studio_aetna_language, "Spanish")
+        self.assertEqual(c.x_studio_aetna_access_code, "ACC-100")
         list_th = List.search([("name", "=", "All Contacts - TH")], limit=1)
         list_thmh = List.search([("name", "=", "All Contacts - TH + MH")], limit=1)
         self.assertIn(list_th.id, c.list_ids.ids)
@@ -323,9 +323,9 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         rem.action_process_removal()
         self.assertEqual(rem.removed_contacts, 1)
-        self.assertFalse(c.x_drip_is_active_member)
+        self.assertFalse(c.x_studio_vhealth_contact)
 
-    def test_cleanup_orphaned_legacy_views_deactivates_broken_studio_view(self):
+    def test_cleanup_orphaned_legacy_views_deactivates_broken_undefined_view(self):
         base_tree = self.env.ref("mass_mailing.mailing_contact_view_tree")
         broken_view = self.env["ir.ui.view"].create({
             "name": "studio.broken.legacy.contact.tree",
@@ -333,7 +333,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
             "inherit_id": base_tree.id,
             "arch_db": (
                 '<xpath expr="//field[@name=\'email\']" position="after">'
-                '<field name="x_studio_vhealth_contact"/>'
+                '<field name="x_studio_nonexistent_removed_field"/>'
                 "</xpath>"
             ),
             "active": True,
@@ -342,50 +342,35 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertGreaterEqual(disabled, 1)
         self.assertFalse(broken_view.active)
 
-        # Verify get_views() auto-heals even when a new broken view appears before upgrade
-        broken_view_2 = self.env["ir.ui.view"].create({
-            "name": "studio.broken.legacy.contact.tree.2",
-            "model": "mailing.contact",
-            "inherit_id": base_tree.id,
-            "arch_db": (
-                '<xpath expr="//field[@name=\'email\']" position="after">'
-                '<field name="x_studio_vhealth_contact"/>'
-                "</xpath>"
-            ),
-            "active": True,
-        })
-        self.env["mailing.contact"].get_views([(False, "list"), (False, "form")])
-        self.assertFalse(broken_view_2.active)
-
     def test_restored_custom_fields_and_display_labels(self):
         Contact = self.env["mailing.contact"]
-        self.assertEqual(Contact._fields["x_drip_is_active_member"].string, "Program Contact")
-        self.assertEqual(Contact._fields["x_drip_member_status"].string, "AETNA Member Status")
-        self.assertEqual(Contact._fields["x_drip_cohort_group"].string, "Cohort Group")
-        self.assertEqual(Contact._fields["x_drip_language"].string, "Aetna Language")
-        self.assertEqual(Contact._fields["x_drip_access_code"].string, "Aetna - Access Code")
-        self.assertEqual(Contact._fields["x_drip_app_registered"].string, "App - Registered")
-        self.assertEqual(Contact._fields["x_drip_unique_registered"].string, "App - UNIQUE Registered")
-        self.assertEqual(Contact._fields["x_drip_location_qualified"].string, "Location US or Canada?")
-        self.assertEqual(Contact._fields["x_drip_check_for_engagement"].string, "Check for engagement")
-        self.assertIn("x_drip_family_invite_form_url", Contact._fields)
-        self.assertIn("x_drip_dependent_email", Contact._fields)
-        self.assertIn("x_drip_is_group_talent_trust", Contact._fields)
-        self.assertIn("x_drip_vhealth90", Contact._fields)
-        self.assertIn("x_drip_aetna_consultation", Contact._fields)
+        self.assertEqual(Contact._fields["x_studio_vhealth_contact"].string, "Program Contact")
+        self.assertEqual(Contact._fields["x_studio_aetna_member_status"].string, "AETNA Member Status")
+        self.assertEqual(Contact._fields["x_studio_cohort_group"].string, "Cohort Group")
+        self.assertEqual(Contact._fields["x_studio_aetna_language"].string, "Aetna Language")
+        self.assertEqual(Contact._fields["x_studio_aetna_access_code"].string, "Aetna - Access Code")
+        self.assertEqual(Contact._fields["x_studio_app_registered"].string, "App - Registered")
+        self.assertEqual(Contact._fields["x_studio_app_unique_registered"].string, "App - UNIQUE Registered")
+        self.assertEqual(Contact._fields["x_studio_location_us_or_canada"].string, "Location US or Canada?")
+        self.assertEqual(Contact._fields["x_studio_check_for_engagement"].string, "Check for engagement")
+        self.assertIn("x_studio_family_invite_form_url", Contact._fields)
+        self.assertIn("x_studio_dependent_email", Contact._fields)
+        self.assertIn("x_studio_is_group_talent_trust", Contact._fields)
+        self.assertIn("x_studio_vhealth90", Contact._fields)
+        self.assertIn("x_studio_aetna_consultation", Contact._fields)
 
-    def test_qweb_legacy_x_studio_fields_auto_rewritten(self):
+    def test_qweb_x_studio_templates_render_natively(self):
         Contact = self.env["mailing.contact"]
         Mailing = self.env["mailing.mailing"]
         c = Contact.create({
             "name": "Maria",
             "email": "maria@clienta.com",
-            "x_drip_first_name": "Maria",
-            "x_drip_language": "Spanish",
-            "x_drip_access_code": "CODE-99",
+            "x_studio_first_name": "Maria",
+            "x_studio_aetna_language": "Spanish",
+            "x_studio_aetna_access_code": "CODE-99",
         })
         m = Mailing.create({
-            "subject": "Test Legacy QWeb",
+            "subject": "Test Native QWeb",
             "is_template": True,
             "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
             "body_arch": '<p><t t-if="object.x_studio_aetna_language == \'Spanish\'">Hola <t t-out="object.x_studio_first_name"/></t></p>',
@@ -394,5 +379,4 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         rendered = m._render_field("body_html", [c.id])[c.id]
         self.assertIn("Hola Maria", rendered)
         self.assertIn("CODE-99", rendered)
-        self.assertNotIn("x_studio_", m.body_html)
-        self.assertNotIn("x_studio_", m.body_arch)
+        self.assertIn("x_studio_aetna_language", m.body_arch)

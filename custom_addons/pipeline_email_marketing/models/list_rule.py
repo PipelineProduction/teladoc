@@ -40,9 +40,9 @@ class DripMailingListRule(models.Model):
         help="Used to find (case-insensitively) or auto-create the Mailing List when Target Mailing List is empty.",
     )
     require_active_member = fields.Boolean(
-        string="Require Active Program Contact",
+        string="Require Program Contact",
         default=True,
-        help="When enabled, prepends ('x_drip_is_active_member', '=', True) to this rule's contact filter.",
+        help="When enabled, prepends ('x_studio_vhealth_contact', '=', True) to this rule's contact filter.",
     )
     filter_domain = fields.Char(
         string="Contact Filter Domain",
@@ -79,7 +79,7 @@ class DripMailingListRule(models.Model):
         require_active = self.require_active_member if require_active_override is None else bool(require_active_override)
         domain = _parse_domain_safely(self.filter_domain)
         if require_active:
-            domain = [("x_drip_is_active_member", "=", True)] + domain
+            domain = [("x_studio_vhealth_contact", "=", True)] + domain
         return domain
 
     def _resolve_or_create_list(self):

@@ -29,8 +29,8 @@ class DripActionGroup(models.Model):
     )
     exclusion_domain = fields.Char(
         string="Eligible Contact Filter Domain",
-        default="[('x_drip_app_registered', '!=', 'Yes')]",
-        help="Additional Odoo domain applied to recipients when Apply Exclusion Filter is enabled (e.g. [('x_drip_app_registered', '!=', 'Yes')]).",
+        default="[('x_studio_app_registered', '!=', 'Yes')]",
+        help="Additional Odoo domain applied to recipients when Apply Exclusion Filter is enabled (e.g. [('x_studio_app_registered', '!=', 'Yes')]).",
     )
 
     step_ids = fields.One2many("drip.action.group.step", "action_group_id", string="Action Steps", copy=True)
@@ -48,7 +48,7 @@ class DripActionGroup(models.Model):
         self.ensure_one()
         if not self.exclude_registered:
             return []
-        return _parse_domain_safely(self.exclusion_domain, fallback=[("x_drip_app_registered", "!=", "Yes")])
+        return _parse_domain_safely(self.exclusion_domain, fallback=[("x_studio_app_registered", "!=", "Yes")])
 
     @api.depends("step_ids")
     def _compute_step_count(self):

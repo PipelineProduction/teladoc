@@ -203,20 +203,20 @@ class DripEligibilityImport(models.Model):
                         vals = {
                             "name": name,
                             "email": email,
-                            "x_drip_first_name": first,
-                            "x_drip_last_name": last,
-                            "x_drip_language": lang,
-                            "x_drip_access_code": access,
-                            "x_drip_member_id": member_id,
-                            "x_drip_member_effective_date": eff_date,
-                            "x_drip_cohort_group": cohort or False,
-                            "x_drip_launch_date": launch_date,
+                            "x_studio_first_name": first,
+                            "x_studio_last_name": last,
+                            "x_studio_aetna_language": lang,
+                            "x_studio_aetna_access_code": access,
+                            "x_studio_member_id": member_id,
+                            "x_studio_member_effective_date": eff_date,
+                            "x_studio_cohort_group": cohort or False,
+                            "x_studio_launch_date": launch_date,
                             "x_drip_country": country,
-                            "x_drip_is_active_member": True,
-                            "x_drip_member_status": "Eligible",
+                            "x_studio_vhealth_contact": True,
+                            "x_studio_aetna_member_status": "Eligible",
                         }
                         if products:
-                            vals["x_drip_product_ids"] = [(4, p.id) for p in products]
+                            vals["x_studio_products_2"] = [(4, p.id) for p in products]
                         vals = {k: v for k, v in vals.items() if v is not None and v != ""}
 
                         contact = Contact.search([("email", "=ilike", email)], limit=1)
@@ -227,7 +227,7 @@ class DripEligibilityImport(models.Model):
                             contact = Contact.create(vals)
                             created += 1
 
-                        launch_label = vals.get("x_drip_launch_date") or fields.Date.context_today(rec)
+                        launch_label = vals.get("x_studio_launch_date") or fields.Date.context_today(rec)
                         if rec.target_mailing_list_id:
                             target_lists = rec.target_mailing_list_id
                         else:
@@ -363,24 +363,24 @@ class DripRegistrationImport(models.Model):
                         vals = {
                             "name": name,
                             "email": email,
-                            "x_drip_first_name": first,
-                            "x_drip_last_name": surname,
-                            "x_drip_access_code": access_code,
-                            "x_drip_gender": gender,
-                            "x_drip_language": language,
-                            "x_drip_dob": dob,
-                            "x_drip_registration_date": reg_date,
+                            "x_studio_first_name": first,
+                            "x_studio_last_name": surname,
+                            "x_studio_aetna_access_code": access_code,
+                            "x_studio_gender": gender,
+                            "x_studio_aetna_language": language,
+                            "x_studio_dob": dob,
+                            "x_studio_registration_date": reg_date,
                             "x_drip_phone": phone,
                             "x_drip_country": country,
-                            "x_drip_location_qualified": country.strip().lower() in ("us", "usa", "united states", "canada") if country else False,
-                            "x_drip_is_active_member": True,
-                            "x_drip_app_registered": "Yes",
-                            "x_drip_unique_registered": "Yes",
-                            "x_drip_status_live": True,
-                            "x_drip_cohort_group": cohort,
+                            "x_studio_location_us_or_canada": country.strip().lower() in ("us", "usa", "united states", "canada") if country else False,
+                            "x_studio_vhealth_contact": True,
+                            "x_studio_app_registered": "Yes",
+                            "x_studio_app_unique_registered": "Yes",
+                            "x_studio_aetna_status_live": True,
+                            "x_studio_cohort_group": cohort,
                         }
                         if products:
-                            vals["x_drip_product_ids"] = [(4, p.id) for p in products]
+                            vals["x_studio_products_2"] = [(4, p.id) for p in products]
                         vals = {k: v for k, v in vals.items() if v is not None and v != ""}
 
                         contact = Contact.search([("email", "=ilike", email)], limit=1)
