@@ -161,6 +161,8 @@ class DripActionGroupSchedule(models.Model):
     def _dispatch_mailing_sync(self, mailing):
         """Synchronously execute a mailing, force-send outgoing mail.mail rows, and return diagnostic summary."""
         mailing = mailing.sudo()
+        if hasattr(mailing, "_ensure_qweb_fields_normalized"):
+            mailing._ensure_qweb_fields_normalized()
         Mail = self.env["mail.mail"].sudo()
         res_ids = mailing._get_remaining_recipients() if hasattr(mailing, "_get_remaining_recipients") else self._get_target_contacts().ids
         if not res_ids:
@@ -296,6 +298,8 @@ class DripActionGroupSchedule(models.Model):
             mailing_vals["mail_server_id"] = mail_server.id
 
         new_mailing = template.copy(default=mailing_vals)
+        if hasattr(new_mailing, "_ensure_qweb_fields_normalized"):
+            new_mailing._ensure_qweb_fields_normalized()
         raw_html = new_mailing.body_html or new_mailing.body_arch or ""
         if raw_html:
             fixed_html = fix_odoo_email_html_for_gmail(raw_html)

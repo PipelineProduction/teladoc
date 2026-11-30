@@ -4,6 +4,7 @@ from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from ..models.imports import _get_or_create_list
+from ..models.mailing_contact import LEGACY_CONTACT_FIELD_MAP
 
 _logger = logging.getLogger(__name__)
 
@@ -280,64 +281,7 @@ class DripSetupWizard(models.TransientModel):
 
         # 1. Migrate mailing_contact x_studio_* -> x_drip_* when columns exist in SQL
         mc_cols = self._existing_columns("mailing_contact")
-        field_map = {
-            "x_studio_first_name": "x_drip_first_name",
-            "x_studio_last_name": "x_drip_last_name",
-            "x_studio_member_id": "x_drip_member_id",
-            "x_studio_aetna_access_code": "x_drip_access_code",
-            "x_studio_aetna_id": "x_drip_aetna_id",
-            "x_studio_sub_client": "x_drip_sub_client",
-            "x_studio_sub_group": "x_drip_sub_group",
-            "x_studio_aetna_language": "x_drip_language",
-            "x_studio_cohort_group": "x_drip_cohort_group",
-            "x_studio_aetna_member_status": "x_drip_member_status",
-            "x_studio_vhealth_contact": "x_drip_is_active_member",
-            "x_studio_aetna_status_live": "x_drip_status_live",
-            "x_studio_app_registered": "x_drip_app_registered",
-            "x_studio_app_unique_registered": "x_drip_unique_registered",
-            "x_studio_location_us_or_canada": "x_drip_location_qualified",
-            "x_studio_check_for_engagement": "x_drip_check_for_engagement",
-            "x_studio_launch_date": "x_drip_launch_date",
-            "x_studio_member_effective_date": "x_drip_member_effective_date",
-            "x_studio_registration_date": "x_drip_registration_date",
-            "x_studio_dob": "x_drip_dob",
-            "x_studio_gender": "x_drip_gender",
-            "x_studio_1st_email_non_email": "x_drip_1st_email_non_email",
-            "x_studio_client": "x_drip_client",
-            "x_studio_do_you_have_children": "x_drip_do_you_have_children",
-            "x_studio_is_group_talent_trust": "x_drip_is_group_talent_trust",
-            "x_studio_nationality": "x_drip_nationality",
-            "x_studio_send_launch_sms": "x_drip_send_launch_sms",
-            "x_studio_sms_launch_no": "x_drip_sms_launch_no",
-            "x_studio_status": "x_drip_status",
-            "x_studio_vhealth90": "x_drip_vhealth90",
-            "x_studio_aetna_consultation": "x_drip_aetna_consultation",
-            "x_studio_aetna_consultation_video": "x_drip_aetna_consultation_video",
-            "x_studio_aetna_email_template": "x_drip_aetna_email_template",
-            "x_studio_are_you_registered_with_vhealth_by_aetna": "x_drip_registered_with_vhealth",
-            "x_studio_created_date_import": "x_drip_created_date_import",
-            "x_studio_family_status": "x_drip_family_status",
-            "x_studio_invalid_phone_number": "x_drip_invalid_phone_number",
-            "x_studio_member_type": "x_drip_member_type",
-            "x_studio_not_registered_anymore": "x_drip_not_registered_anymore",
-            "x_studio_sms_stop_opted_out": "x_drip_sms_stop_opted_out",
-            "x_studio_sms_status_report": "x_drip_sms_status_report",
-            "x_studio_what_is_your_marital_status": "x_drip_what_is_your_marital_status",
-            "x_studio_aetna_consultation_call_back": "x_drip_aetna_consultation_call_back",
-            "x_studio_dependent_email": "x_drip_dependent_email",
-            "x_studio_dependent_mobile_number": "x_drip_dependent_mobile_number",
-            "x_studio_family_member_explicit_consent_1": "x_drip_family_member_explicit_consent_sel",
-            "x_studio_dependent_first_name": "x_drip_dependent_first_name",
-            "x_studio_family_invite_form_url": "x_drip_family_invite_form_url",
-            "x_studio_is_dependent_from_invite_form": "x_drip_is_dependent_from_invite_form",
-            "x_studio_primary_member_first_name": "x_drip_primary_member_first_name",
-            "x_studio_registered_manual_action": "x_drip_registered_manual_action",
-            "x_studio_registered": "x_drip_registered",
-            "x_studio_email": "x_drip_email",
-            "x_studio_products": "x_drip_products_flag",
-            "x_studio_family_member_explicit_consent": "x_drip_family_member_explicit_consent",
-            "x_studio_company": "x_drip_company_id",
-        }
+        field_map = LEGACY_CONTACT_FIELD_MAP
         present_src = [src for src in field_map if src in mc_cols]
         if present_src:
             select_sql = ", ".join(f'"{c}"' for c in present_src)
@@ -476,6 +420,17 @@ class DripSetupWizard(models.TransientModel):
         ]).mapped("res_id")
         if legacy_cron_ids:
             Cron.browse(legacy_cron_ids).exists().write({"active": False})
+
+        # Normalize any stored mailing.mailing templates still referencing x_studio_* fields
+        if "mailing.mailing" in self.env:
+            legacy_mailings = self.env["mailing.mailing"].sudo().search([
+                "|", "|",
+                ("body_html", "ilike", "x_studio_"),
+                ("body_arch", "ilike", "x_studio_"),
+                ("subject", "ilike", "x_studio_"),
+            ])
+            if legacy_mailings:
+                legacy_mailings._ensure_qweb_fields_normalized()
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):

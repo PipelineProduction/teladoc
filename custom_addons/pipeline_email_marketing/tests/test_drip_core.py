@@ -373,3 +373,26 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertIn("x_drip_is_group_talent_trust", Contact._fields)
         self.assertIn("x_drip_vhealth90", Contact._fields)
         self.assertIn("x_drip_aetna_consultation", Contact._fields)
+
+    def test_qweb_legacy_x_studio_fields_auto_rewritten(self):
+        Contact = self.env["mailing.contact"]
+        Mailing = self.env["mailing.mailing"]
+        c = Contact.create({
+            "name": "Maria",
+            "email": "maria@clienta.com",
+            "x_drip_first_name": "Maria",
+            "x_drip_language": "Spanish",
+            "x_drip_access_code": "CODE-99",
+        })
+        m = Mailing.create({
+            "subject": "Test Legacy QWeb",
+            "is_template": True,
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "body_arch": '<p><t t-if="object.x_studio_aetna_language == \'Spanish\'">Hola <t t-out="object.x_studio_first_name"/></t></p>',
+            "body_html": '<p><t t-if="object.x_studio_aetna_language == \'Spanish\'">Hola <t t-out="object.x_studio_first_name"/></t> (<t t-out="object.x_studio_aetna_access_code"/>)</p>',
+        })
+        rendered = m._render_field("body_html", [c.id])[c.id]
+        self.assertIn("Hola Maria", rendered)
+        self.assertIn("CODE-99", rendered)
+        self.assertNotIn("x_studio_", m.body_html)
+        self.assertNotIn("x_studio_", m.body_arch)
