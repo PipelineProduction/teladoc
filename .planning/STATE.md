@@ -29,5 +29,6 @@
 | 261127-mix | Add custom step delay minutes fields for launch email testing | 2026-11-27 | 69bb7b0 | [261127-mix-add-custom-step-delay-minutes-field-for-](./quick/261127-mix-add-custom-step-delay-minutes-field-for-/) |
 | 261130-him | Build global Pipeline Email marketing app and configurable Google Sheets sync | 2026-11-30 | 664eb50 | [261130-him-build-global-pipeline-email-marketing-ap](./quick/261130-him-build-global-pipeline-email-marketing-ap/) |
 | 261130-mk6 | Fix Pending savepoints not released cannot commit error in action group cron | 2026-11-30 | cbff66c | [261130-mk6-fix-pending-savepoints-not-released-cann](./quick/261130-mk6-fix-pending-savepoints-not-released-cann/) |
+| 261130-mox | Fix missing email images and static asset rewrite for email templates | 2026-11-30 | 6c90393 | [261130-mox-fix-missing-email-images-and-static-asse](./quick/261130-mox-fix-missing-email-images-and-static-asse/) |
 
-Last activity: 2026-11-30 - Completed quick task 261130-mk6: Fixed Pending savepoints not released cannot commit error in action group cron
+Last activity: 2026-11-30 - Completed quick task 261130-mox: Restored bundled email images and static asset URL rewriting
