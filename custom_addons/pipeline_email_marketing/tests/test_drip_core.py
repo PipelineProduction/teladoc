@@ -389,3 +389,21 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertIn("Hola Maria", rendered)
         self.assertIn("CODE-99", rendered)
         self.assertIn("x_studio_aetna_language", m.body_arch)
+
+    def test_email_image_url_rewrite_and_width_rules(self):
+        from ..models.mailing import fix_odoo_email_html_for_gmail, rewrite_email_image_urls
+
+        raw = (
+            '<div class="o_layout"><div class="o_mail_wrapper"><div class="row"><div class="o_mail_wrapper_td">'
+            '<section><img src="/vhealth_email_marketing/static/src/img/email/vhealth-email-head_launch-01_en-v3.jpg"/>'
+            '<img src="/web/image/999/instructions-1_en.png?unique=abc"/></section>'
+            '</div></div></div></div>'
+        )
+        rewritten = rewrite_email_image_urls(raw)
+        self.assertNotIn("/vhealth_email_marketing/", rewritten)
+        self.assertIn("/pipeline_email_marketing/static/src/img/email/vhealth-email-head_launch-01_en-v3.jpg", rewritten)
+        self.assertIn("/pipeline_email_marketing/static/src/img/email/instructions-1_en.png", rewritten)
+
+        hardened = fix_odoo_email_html_for_gmail(raw)
+        self.assertIn('width="600"', hardened)
+        self.assertIn('width="274"', hardened)

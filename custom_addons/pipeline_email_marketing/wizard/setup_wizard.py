@@ -4,6 +4,7 @@ from markupsafe import escape
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
 from ..models.imports import _get_or_create_list
+from ..models.mailing import rewrite_email_image_urls
 
 _logger = logging.getLogger(__name__)
 
@@ -436,6 +437,24 @@ class DripSetupWizard(models.TransientModel):
             new_fname = DRIP_TO_STUDIO_FIELD_MAP.get(step.field_name)
             fid = Field.search([("model", "=", "mailing.contact"), ("name", "=", new_fname)], limit=1)
             step.write({"field_name": new_fname, "field_id": fid.id if fid else step.field_id.id})
+
+        # Update stored mailing templates pointing at old static path / web attachments
+        if "mailing.mailing" in self.env:
+            legacy_mailings = self.env["mailing.mailing"].sudo().search([
+                "|",
+                ("body_html", "ilike", "/vhealth_email_marketing/static/"),
+                ("body_arch", "ilike", "/vhealth_email_marketing/static/"),
+            ])
+            for m in legacy_mailings:
+                vals = {}
+                for fname in ("body_arch", "body_html"):
+                    raw = m[fname]
+                    if raw:
+                        fixed = rewrite_email_image_urls(raw)
+                        if fixed != raw:
+                            vals[fname] = fixed
+                if vals:
+                    m.write(vals)
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):

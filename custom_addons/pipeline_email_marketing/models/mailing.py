@@ -1,5 +1,93 @@
+import os
 import re
+import urllib.parse
 from odoo import fields, models, _
+
+STATIC_EMAIL_IMG_BASE = "/pipeline_email_marketing/static/src/img/email"
+LEGACY_STATIC_IMG_BASE = "/vhealth_email_marketing/static/src/img/email"
+
+BUNDLED_IMAGE_FILENAME_MAP = {
+    "aetna_logo_24 (2).png": "Aetna_logo_24.png",
+    "aetna_logo_24 (1).png": "Aetna_logo_24.png",
+    "aetna_logo_24.png": "Aetna_logo_24.png",
+    "vhealth-email-head_launch-01_es-v3.jpg": "vhealth-email-head_launch-01_es-v3.jpg",
+    "vhealth-email-head_launch-01_en-v3.jpg": "vhealth-email-head_launch-01_en-v3.jpg",
+    "vhealth-email-head_launch-02_en-v3.jpg": "vhealth-email-head_launch-02_en-v3.jpg",
+    "vhealth-email-head_launch-02_es-v3.jpg": "vhealth-email-head_launch-02_es-v3.jpg",
+    "vhealth-email-head_launch-03_en-v3.jpg": "vhealth-email-head_launch-03_en-v3.jpg",
+    "vhealth-email-head_launch-04_en-v3.jpg": "vhealth-email-head_launch-04_en-v3.jpg",
+    "vhealth-email-head_launch-04_es-v3.jpg": "vhealth-email-head_launch-04_es-v3.jpg",
+    "instructions-1_es-v3.png": "instructions-1_es-v3.png",
+    "instructions-2_es (1).png": "instructions-2_es.png",
+    "instructions-2_es.png": "instructions-2_es.png",
+    "instructions-1_en.png": "instructions-1_en.png",
+    "instructions-2_en (1).png": "instructions-2_en.png",
+    "instructions-2_en.png": "instructions-2_en.png",
+    "vhealth-video_email_v2 (1).gif": "vhealth-video_email_v2.gif",
+    "vhealth-video_email_v2.gif": "vhealth-video_email_v2.gif",
+    "vhealth_register-book-now_es.png": "vhealth_register-book-now_es.png",
+    "vhealth_watch-video_es.png": "vhealth_watch-video_es.png",
+    "vhealth_register-book-now_en.png": "vhealth_register-book-now_en.png",
+    "vhealth_watch-video_en.png": "vhealth_watch-video_en.png",
+    "download-app-store-badge-es-2.png": "download-app-store-badge-es-2.png",
+    "google-play-badge-es.png": "google-play-badge-es.png",
+    "vhealth-access-via-website-es.png": "vhealth-access-via-website-es.png",
+    "download-app-store-badge-en-2.png": "download-app-store-badge-en-2.png",
+    "google-play-badge-en.png": "google-play-badge-en.png",
+    "vhealth-access-via-website-v2.png": "vhealth-access-via-website-v2.png",
+    "20-vh_0395-new-app-tile-1024x1024.png": "20-vH_0395-New-App-Tile-1024x1024.png",
+    "20-vh_0395-new-app-tile-1024x1024 (1).png": "20-vH_0395-New-App-Tile-1024x1024.png",
+    "teladochealth_logo_plum_aqua_rgb (1).png": "teladochealth_logo_plum_aqua_rgb.png",
+    "teladochealth_logo_plum_aqua_rgb (2).png": "teladochealth_logo_plum_aqua_rgb.png",
+    "teladochealth_logo_plum_aqua_rgb.png": "teladochealth_logo_plum_aqua_rgb.png",
+    "vhealth-worldwide_2026-09_reg_es.jpg": "vHealth-worldwide_2026-09_Reg_es.jpg",
+    "vhealth-worldwide_2026-09_reg_en.jpg": "vHealth-worldwide_2026-09_reg_en.jpg",
+    "vhealth-worldwide_family-invite-2025-es.jpg": "vhealth-worldwide_family-invite-2025-es.jpg",
+    "vhealth-worldwide_family-invite-2025-en.jpg": "vhealth-worldwide_family-invite-2025-en.jpg",
+    "vhealth-worldwide_2026-09_nonreg_es (1).jpg": "vHealth-worldwide_2026-09_nonreg_es.jpg",
+    "vhealth-worldwide_2026-09_nonreg_es.jpg": "vHealth-worldwide_2026-09_nonreg_es.jpg",
+    "vhealth-worldwide_2026-09_nonreg_en (1).jpg": "vHealth-worldwide_2026-09_nonreg_en.jpg",
+    "vhealth-worldwide_2026-09_nonreg_en.jpg": "vHealth-worldwide_2026-09_nonreg_en.jpg",
+}
+
+_IMAGE_WIDTH_RULES = [
+    ("20-vh_0395-new-app-tile", ("120", "width: 120px; max-width: 120px; height: auto; display: block; margin: 0 auto; border: 0;")),
+    ("aetna_logo_24", ("200", "width: 200px; max-width: 100%; height: auto; display: block; border: 0;")),
+    ("teladochealth_logo_plum_aqua_rgb", ("200", "width: 200px; max-width: 100%; height: auto; display: block; margin: 0 auto; border: 0;")),
+    ("vhealth-email-head_", ("600", "width: 100%; max-width: 600px; height: auto; display: block; margin: 0 auto; border: 0;")),
+    ("vhealth-worldwide_", ("600", "width: 100%; max-width: 600px; height: auto; display: block; margin: 0 auto; border: 0;")),
+    ("instructions-", ("274", "width: 100%; max-width: 274px; height: auto; display: block; border: 0;")),
+    ("vhealth-video_email", ("260", "width: 100%; max-width: 260px; height: auto; display: block; border: 0;")),
+    ("vhealth_register-book-now", ("250", "width: 100%; max-width: 250px; height: auto; display: block; border: 0;")),
+    ("vhealth_watch-video", ("220", "width: 88%; max-width: 220px; height: auto; display: block; border: 0;")),
+    ("download-app-store-badge", ("165", "width: 100%; max-width: 165px; height: auto; display: inline-block; border: 0;")),
+    ("google-play-badge", ("165", "width: 100%; max-width: 165px; height: auto; display: inline-block; border: 0;")),
+    ("vhealth-access-via-website", ("165", "width: 100%; max-width: 165px; height: auto; display: inline-block; border: 0;")),
+]
+
+_WEB_IMAGE_URL_RE = re.compile(
+    r"""(?P<attr>\b(?:src|data-original-src)\s*=\s*)(?P<quote>["'])(?P<origin>https?://[^"'/]+)?(?P<path>/web/image/[^"']+)(?P=quote)""",
+    re.IGNORECASE,
+)
+
+
+def rewrite_email_image_urls(html):
+    """Rewrite legacy module asset URLs and matching /web/image/ filenames to pipeline_email_marketing static assets."""
+    if not html:
+        return html
+    if LEGACY_STATIC_IMG_BASE in html:
+        html = html.replace(LEGACY_STATIC_IMG_BASE, STATIC_EMAIL_IMG_BASE)
+    if "/web/image/" in html:
+        def _replace(match):
+            origin = match.group("origin") or ""
+            raw_path = match.group("path").split("?", 1)[0].split("#", 1)[0]
+            filename = urllib.parse.unquote(os.path.basename(raw_path)).strip().lower()
+            clean_name = BUNDLED_IMAGE_FILENAME_MAP.get(filename)
+            if not clean_name:
+                return match.group(0)
+            return f"{match.group('attr')}{match.group('quote')}{origin}{STATIC_EMAIL_IMG_BASE}/{clean_name}{match.group('quote')}"
+        html = _WEB_IMAGE_URL_RE.sub(_replace, html)
+    return html
 
 
 def _get_attr(tag, attr_name):
@@ -52,7 +140,19 @@ def _harden_gmail_inline_styles(html):
             if "vh-stack-col" not in cls:
                 tag = _set_attr(tag, "class", f"{_get_attr(tag, 'class') or ''} vh-stack-col".strip())
         if tag_name == "img":
-            additions.append("max-width: 100%; height: auto; border: 0;")
+            src = (_get_attr(tag, "src") or "").lower()
+            matched_width = None
+            for prefix, (w_attr, w_style) in _IMAGE_WIDTH_RULES:
+                if prefix in src:
+                    matched_width = (w_attr, w_style)
+                    break
+            if matched_width:
+                w_attr, w_style = matched_width
+                if not _get_attr(tag, "width"):
+                    tag = _set_attr(tag, "width", w_attr)
+                additions.append(w_style)
+            else:
+                additions.append("max-width: 100%; height: auto; border: 0;")
         if additions:
             merged = _merge_inline_style(style, " ".join(additions))
             tag = _set_attr(tag, "style", merged)
@@ -147,6 +247,7 @@ def _convert_o_layout_sections_to_gmail_table(html):
 def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
+    html = rewrite_email_image_urls(html)
     html = _convert_o_layout_sections_to_gmail_table(html)
     html = _propagate_colgroup_widths(html)
     html = _harden_gmail_inline_styles(html)
@@ -179,6 +280,16 @@ class MailingMailing(models.Model):
         return domain
 
     def _render_field(self, field, res_ids, *args, **kwargs):
+        for rec in self:
+            vals = {}
+            for fname in ("body_arch", "body_html"):
+                raw = rec[fname]
+                if isinstance(raw, str) and (LEGACY_STATIC_IMG_BASE in raw or "/web/image/" in raw):
+                    fixed_urls = rewrite_email_image_urls(raw)
+                    if fixed_urls != raw:
+                        vals[fname] = fixed_urls
+            if vals:
+                rec.sudo().write(vals)
         res = super()._render_field(field, res_ids, *args, **kwargs)
         if field == "body_html" and isinstance(res, dict):
             for rec_id, val in list(res.items()):
@@ -189,12 +300,19 @@ class MailingMailing(models.Model):
     def action_fix_gmail_layout(self):
         updated = 0
         for rec in self:
-            source = rec.body_html or rec.body_arch or ""
+            vals = {}
+            if rec.body_arch:
+                fixed_arch = rewrite_email_image_urls(rec.body_arch)
+                if fixed_arch != rec.body_arch:
+                    vals["body_arch"] = fixed_arch
+            source = vals.get("body_arch") or rec.body_html or rec.body_arch or ""
             if source:
                 fixed = fix_odoo_email_html_for_gmail(source)
                 if fixed != rec.body_html:
-                    rec.write({"body_html": fixed})
-                    updated += 1
+                    vals["body_html"] = fixed
+            if vals:
+                rec.write(vals)
+                updated += 1
         return {
             "type": "ir.actions.client",
             "tag": "display_notification",
