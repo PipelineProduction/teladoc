@@ -44,3 +44,6 @@ access_drip_schedule_wizard_mm_user,drip schedule wizard mm user,drip.schedule.a
 access_drip_rebuild_wizard_user,drip rebuild wizard user,drip.rebuild.mailing.lists.wizard,pipeline_email_marketing.group_drip_marketing_user,crud,
 access_drip_rebuild_wizard_manager,drip rebuild wizard manager,drip.rebuild.mailing.lists.wizard,pipeline_email_marketing.group_drip_marketing_manager,crud,
 access_drip_rebuild_wizard_mm_user,drip rebuild wizard mm user,drip.rebuild.mailing.lists.wizard,mass_mailing.group_mass_mailing_user,crud,
+access_drip_setup_wizard_user,drip setup wizard user,drip.setup.wizard,pipeline_email_marketing.group_drip_marketing_user,crud,
+access_drip_setup_wizard_manager,drip setup wizard manager,drip.setup.wizard,pipeline_email_marketing.group_drip_marketing_manager,crud,
+access_drip_setup_wizard_mm_user,drip setup wizard mm user,drip.setup.wizard,mass_mailing.group_mass_mailing_user,crud,

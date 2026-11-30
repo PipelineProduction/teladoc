@@ -268,3 +268,56 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertTrue(pulled)
         self.assertEqual(pulled.x_drip_first_name, "Jordan")
         self.assertIn(target_list.id, pulled.list_ids.ids)
+
+    def test_setup_wizard_preset_legacy_csv_headers_and_cohort_swap(self):
+        Contact = self.env["mailing.contact"]
+        List = self.env["mailing.list"]
+
+        wiz = self.env["drip.setup.wizard"].create({
+            "product_mappings_text": "001|prod-001|TH + MH|All Contacts - TH + MH\n002|prod-002|TH|All Contacts - TH",
+        })
+        wiz.action_apply_standard_config()
+        self.assertEqual(wiz.state, "done")
+        wiz2 = self.env["drip.setup.wizard"].create({
+            "product_mappings_text": "001|prod-001|TH + MH|All Contacts - TH + MH\n002|prod-002|TH|All Contacts - TH",
+        })
+        wiz2.action_apply_standard_config()
+        self.assertEqual(self.env["drip.product.mapping"].search_count([("name", "=", "001")]), 1)
+
+        # Import legacy CSV headers (first time cohort TH, then updated to TH + MH)
+        csv1 = (
+            "Email,x_studio_first_name,x_studio_last_name,x_studio_aetna_language,x_studio_cohort_group,x_studio_aetna_access_code\n"
+            "member_a@clienta.com,Ana,Silva,Spanish,TH,ACC-100\n"
+        )
+        batch1 = self.env["drip.eligibility.import"].create({
+            "name": "Legacy Compat Batch 1",
+            "import_file": base64.b64encode(csv1.encode("utf-8")),
+        })
+        batch1.action_process_import()
+        c = Contact.search([("email", "=", "member_a@clienta.com")], limit=1)
+        self.assertEqual(c.x_drip_language, "Spanish")
+        self.assertEqual(c.x_drip_access_code, "ACC-100")
+        list_th = List.search([("name", "=", "All Contacts - TH")], limit=1)
+        list_thmh = List.search([("name", "=", "All Contacts - TH + MH")], limit=1)
+        self.assertIn(list_th.id, c.list_ids.ids)
+
+        # Re-import with updated cohort TH + MH -> removes TH and adds TH + MH automatically
+        csv2 = "Email,x_studio_cohort_group\nmember_a@clienta.com,TH + MH\n"
+        batch2 = self.env["drip.eligibility.import"].create({
+            "name": "Legacy Compat Batch 2",
+            "import_file": base64.b64encode(csv2.encode("utf-8")),
+        })
+        batch2.action_process_import()
+        self.assertNotIn(list_th.id, c.list_ids.ids)
+        self.assertIn(list_thmh.id, c.list_ids.ids)
+
+        # Legacy removal column alias check
+        rem_csv = "Email,AETNA Member Status\nmember_a@clienta.com,Remove\n"
+        rem = self.env["drip.member.removal"].create({
+            "name": "Legacy Removal Alias",
+            "import_file": base64.b64encode(rem_csv.encode("utf-8")),
+            "removal_mode": "soft_status",
+        })
+        rem.action_process_removal()
+        self.assertEqual(rem.removed_contacts, 1)
+        self.assertFalse(c.x_drip_is_active_member)

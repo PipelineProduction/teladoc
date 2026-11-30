@@ -88,4 +88,10 @@
               parent="menu_drip_config_category"
               action="action_drip_gsheet_sync_rule"
               sequence="35"/>
+
+    <menuitem id="menu_drip_setup_wizard"
+              name="Setup Preset &amp; Legacy Migration"
+              parent="menu_drip_config_category"
+              action="action_drip_setup_wizard"
+              sequence="50"/>
 </odoo>

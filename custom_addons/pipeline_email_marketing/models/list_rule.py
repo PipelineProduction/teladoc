@@ -55,6 +55,11 @@ class DripMailingListRule(models.Model):
         default=True,
         help="When enabled, Eligibility and Registration imports evaluate this rule and add matching contacts automatically.",
     )
+    sync_removals_on_import = fields.Boolean(
+        string="Remove Non-Matching on Import",
+        default=False,
+        help="When enabled (e.g. for Cohort rules), importing updates removes contacts from this list if they no longer match.",
+    )
     remove_non_matching_on_rebuild = fields.Boolean(
         string="Remove Non-Matching on Rebuild",
         default=True,
@@ -96,10 +101,16 @@ class DripMailingListRule(models.Model):
         Contact = self.env["mailing.contact"].sudo()
         active_rules = self.sudo().search([("active", "=", True), ("auto_assign_on_import", "=", True)])
         to_add = self.env["mailing.list"]
+        to_remove = self.env["mailing.list"]
         for rule in active_rules:
+            target_list = rule._resolve_or_create_list()
             domain = [("id", "=", contact.id)] + rule._get_effective_domain()
             if Contact.search_count(domain):
-                to_add |= rule._resolve_or_create_list()
-        if to_add:
-            contact.write({"list_ids": [(4, lst.id) for lst in to_add]})
+                to_add |= target_list
+            elif rule.sync_removals_on_import and target_list in contact.list_ids:
+                to_remove |= target_list
+        to_remove -= to_add
+        cmds = [(3, lst.id) for lst in to_remove] + [(4, lst.id) for lst in to_add]
+        if cmds:
+            contact.write({"list_ids": cmds})
         return to_add

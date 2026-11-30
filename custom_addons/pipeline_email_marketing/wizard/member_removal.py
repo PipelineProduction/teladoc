@@ -59,6 +59,8 @@ class DripMemberRemoval(models.Model):
                     or headers.get("member status")
                     or headers.get("status")
                     or headers.get("x_drip_member_status")
+                    or headers.get("x_studio_aetna_member_status")
+                    or headers.get("aetna member status")
                 )
                 if not email_col or not status_col:
                     raise UserError(_("CSV must contain Email and Status / Member Status columns."))

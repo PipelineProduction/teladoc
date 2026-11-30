@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_setup_wizard_form" model="ir.ui.view">
+        <field name="name">drip.setup.wizard.form</field>
+        <field name="model">drip.setup.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Configuration Preset &amp; Legacy Migration">
+                <sheet>
+                    <field name="state" invisible="1"/>
+                    <field name="legacy_status_html" nolabel="1" invisible="state == 'done'"/>
+                    <group string="Mailing List Names" invisible="state == 'done'">
+                        <group>
+                            <field name="live_list_name"/>
+                            <field name="registered_list_name"/>
+                            <field name="non_registered_list_name"/>
+                        </group>
+                        <group string="Starter Drip Workflow">
+                            <field name="action_group_name"/>
+                            <field name="step_delay_days"/>
+                            <field name="email_1_subject"/>
+                            <field name="email_2_subject"/>
+                            <field name="email_3_subject"/>
+                            <field name="email_4_subject"/>
+                        </group>
+                    </group>
+                    <group string="Product &amp; Cohort Rules (One Per Line: code|external_value|cohort|list_name)" invisible="state == 'done'">
+                        <field name="product_mappings_text" nolabel="1"/>
+                    </group>
+                    <group string="Optional Google Sheet Push Setup" invisible="state == 'done'">
+                        <group>
+                            <field name="gsheet_connection_name"/>
+                            <field name="gsheet_auth_type"/>
+                            <field name="gsheet_worksheet_name"/>
+                        </group>
+                        <group>
+                            <field name="gsheet_spreadsheet_url" invisible="gsheet_auth_type != 'service_account'"/>
+                            <field name="gsheet_webhook_url" invisible="gsheet_auth_type != 'webhook'"/>
+                        </group>
+                    </group>
+                    <field name="result_html" nolabel="1" invisible="state != 'done'"/>
+                </sheet>
+                <footer>
+                    <button name="action_apply_standard_config" string="Apply Configuration Preset" type="object" class="btn-primary" invisible="state == 'done'"/>
+                    <button name="action_migrate_legacy_db" string="Migrate Legacy Database Records" type="object" class="btn-secondary" invisible="state == 'done'"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel" invisible="state == 'done'"/>
+                    <button string="Close" class="btn-primary" special="cancel" invisible="state != 'done'"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_setup_wizard" model="ir.actions.act_window">
+        <field name="name">Setup Preset &amp; Legacy Migration</field>
+        <field name="res_model">drip.setup.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

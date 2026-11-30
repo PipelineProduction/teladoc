@@ -178,17 +178,17 @@ class DripEligibilityImport(models.Model):
                         email = _get(row, "email", "client email", "id").lower()
                         if not email:
                             raise ValueError("Email is required")
-                        first = _get(row, "x_drip_first_name", "first_name", "first name", "first")
-                        last = _get(row, "x_drip_last_name", "last_name", "last name", "last", "surname")
+                        first = _get(row, "x_drip_first_name", "first_name", "first name", "first", "x_studio_first_name")
+                        last = _get(row, "x_drip_last_name", "last_name", "last name", "last", "surname", "x_studio_last_name")
                         name = _get(row, "name") or f"{first} {last}".strip() or email
-                        cohort = _get(row, "x_drip_cohort_group", "cohort_group", "cohort group", "cohort")
-                        lang = _normalize_language(_get(row, "x_drip_language", "preferred_language", "language"))
-                        access = _get(row, "x_drip_access_code", "access_code", "client code", "access code")
-                        member_id = _get(row, "x_drip_member_id", "member_id", "member id")
-                        eff_date = _as_date(_get(row, "x_drip_member_effective_date", "effective_date", "effective date"))
-                        launch_date = _as_date(_get(row, "x_drip_launch_date", "launch_date", "launch date"))
+                        cohort = _get(row, "x_drip_cohort_group", "cohort_group", "cohort group", "cohort", "x_studio_cohort_group")
+                        lang = _normalize_language(_get(row, "x_drip_language", "preferred_language", "language", "x_studio_aetna_language", "aetna language"))
+                        access = _get(row, "x_drip_access_code", "access_code", "client code", "access code", "x_studio_aetna_access_code", "aetna access code")
+                        member_id = _get(row, "x_drip_member_id", "member_id", "member id", "x_studio_member_id")
+                        eff_date = _as_date(_get(row, "x_drip_member_effective_date", "effective_date", "effective date", "x_studio_member_effective_date", "member effective date"))
+                        launch_date = _as_date(_get(row, "x_drip_launch_date", "launch_date", "launch date", "x_studio_launch_date"))
                         country = _get(row, "x_drip_country", "country")
-                        product_raw = _get(row, "product_code", "product", "x_drip_product_ids")
+                        product_raw = _get(row, "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         is_unsub = _get(row, "isunsub", "unsubscribed", "opt_out").lower() in ("1", "true", "yes")
 
                         products = Product
@@ -327,7 +327,7 @@ class DripRegistrationImport(models.Model):
                         if not email:
                             raise ValueError("Email is required")
 
-                        code_raw = _get(row, "product code", "product_code", "product", "x_drip_product_ids")
+                        code_raw = _get(row, "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         products = Product
                         cohorts = []
                         extra_lists = self.env["mailing.list"]
@@ -342,20 +342,20 @@ class DripRegistrationImport(models.Model):
                                     if p.target_mailing_list_id:
                                         extra_lists |= p.target_mailing_list_id
 
-                        explicit_cohort = _get(row, "cohort", "cohort_group", "cohort group", "x_drip_cohort_group")
+                        explicit_cohort = _get(row, "cohort", "cohort_group", "cohort group", "x_drip_cohort_group", "x_studio_cohort_group")
                         cohort = explicit_cohort or (" + ".join(dict.fromkeys(cohorts)) if cohorts else "")
 
-                        first = _get(row, "client name", "first_name", "first name", "first", "x_drip_first_name")
-                        surname = _get(row, "client surname", "last_name", "last name", "surname", "x_drip_last_name")
+                        first = _get(row, "client name", "first_name", "first name", "first", "x_drip_first_name", "x_studio_first_name")
+                        surname = _get(row, "client surname", "last_name", "last name", "surname", "x_drip_last_name", "x_studio_last_name")
                         if surname and first.lower().endswith(" " + surname.lower()):
                             first = first[:-(len(surname) + 1)].strip()
                         name = _get(row, "name") or f"{first} {surname}".strip() or email
 
-                        access_code = _get(row, "client code", "access_code", "access code", "x_drip_access_code")
-                        gender = _get(row, "client gender", "gender", "x_drip_gender")
-                        language = _normalize_language(_get(row, "client language", "language", "x_drip_language"))
-                        dob = _as_date(_get(row, "client dob", "dob", "x_drip_dob"))
-                        reg_date_str = _get(row, "client created date", "registration_date", "registration date", "x_drip_registration_date")
+                        access_code = _get(row, "client code", "access_code", "access code", "x_drip_access_code", "x_studio_aetna_access_code")
+                        gender = _get(row, "client gender", "gender", "x_drip_gender", "x_studio_gender")
+                        language = _normalize_language(_get(row, "client language", "language", "x_drip_language", "x_studio_aetna_language"))
+                        dob = _as_date(_get(row, "client dob", "dob", "x_drip_dob", "x_studio_dob"))
+                        reg_date_str = _get(row, "client created date", "registration_date", "registration date", "x_drip_registration_date", "x_studio_registration_date")
                         reg_date = _as_date(reg_date_str)
                         phone = _get(row, "client prefix & phone", "phone", "mobile", "x_drip_phone")
                         country = _get(row, "client country", "country", "x_drip_country")

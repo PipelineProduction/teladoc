@@ -37,6 +37,7 @@ Key Features & Capabilities:
         "views/rebuild_mailing_lists_wizard_views.xml",
         "views/action_group_schedule_views.xml",
         "views/mailing_list_views.xml",
+        "views/setup_wizard_views.xml",
         "views/menus.xml",
     ],
     "installable": True,
