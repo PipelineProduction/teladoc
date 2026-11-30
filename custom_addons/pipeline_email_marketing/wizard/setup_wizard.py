@@ -133,13 +133,13 @@ class DripSetupWizard(models.TransientModel):
         notes = []
 
         # 1. Core Live & Registered List Rules
-        _, created = self._ensure_list_rule(
+        _live_rule, created = self._ensure_list_rule(
             "All Live Contacts", self.live_list_name, "[]", seq=10, require_active=True, auto_import=True, sync_removals=False
         )
         notes.append(f"Live List Rule '{self.live_list_name}': {'created' if created else 'updated'}")
 
         reg_domain = "[('x_drip_location_qualified', '=', True), '|', ('x_drip_unique_registered', '=', 'Yes'), ('x_drip_app_registered', '=', 'Yes')]"
-        _, created = self._ensure_list_rule(
+        _reg_rule, created = self._ensure_list_rule(
             "All Registered Members", self.registered_list_name, reg_domain, seq=20, require_active=True, auto_import=True, sync_removals=True
         )
         notes.append(f"Registered List Rule '{self.registered_list_name}': {'created' if created else 'updated'}")
