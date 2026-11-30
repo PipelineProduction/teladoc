@@ -190,6 +190,9 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         sched = self.env["drip.action.group.schedule"].browse(action["res_id"])
         self.assertEqual(sched.state, "running")
         self.assertEqual(sched.current_step, 1)
+        first_mailing = sched.execution_line_ids[:1].mailing_id
+        self.assertTrue(first_mailing)
+        self.assertNotEqual(first_mailing.state, "in_queue")
         delta = sched.next_execution_date - fields.Datetime.now()
         self.assertGreaterEqual(delta, timedelta(minutes=8))
         self.assertLessEqual(delta, timedelta(minutes=11))

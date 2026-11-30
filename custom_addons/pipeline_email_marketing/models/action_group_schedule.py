@@ -158,16 +158,46 @@ class DripActionGroupSchedule(models.Model):
                 rec._log(_("Campaign resumed."))
         return True
 
-    def action_process_due_campaigns(self):
-        """Manual catch-up action for overdue running campaigns and queued mailings."""
-        processed = self._cron_process_scheduled_action_groups()
-        # Flush any queued mailings & outgoing mail
+    def _dispatch_mailing_sync(self, mailing):
+        """Synchronously execute an in-queue mailing and flush outgoing mail.mail rows."""
+        mailing = mailing.sudo()
+        if hasattr(mailing, "_get_remaining_recipients"):
+            res_ids = mailing._get_remaining_recipients()
+        else:
+            res_ids = self._get_target_contacts().ids
+        if not res_ids:
+            mailing.write({"state": "done", "sent_date": fields.Datetime.now()})
+            return 0
         try:
-            Mailing = self.env["mailing.mailing"].sudo()
-            if hasattr(Mailing, "_process_mass_mailing_queue"):
-                Mailing._process_mass_mailing_queue()
+            mailing.action_send_mail(res_ids)
+        except TypeError:
+            mailing.action_send_mail()
+        remaining = mailing._get_remaining_recipients() if hasattr(mailing, "_get_remaining_recipients") else []
+        if not remaining and mailing.state in ("draft", "in_queue", "sending"):
+            mailing.write({"state": "done", "sent_date": fields.Datetime.now()})
+        try:
+            self.env["mail.mail"].sudo().process_email_queue()
+        except Exception as queue_exc:
+            _logger.warning("process_email_queue after action_send_mail failed: %s", queue_exc)
+        return len(res_ids)
+
+    def action_process_due_campaigns(self):
+        """Manual catch-up action for overdue running campaigns and queued drip mailings."""
+        processed = self._cron_process_scheduled_action_groups()
+        flushed_mailings = 0
+        try:
+            queued_drip_mailings = self.env["mailing.mailing"].sudo().search([
+                ("drip_action_group_schedule_id", "!=", False),
+                ("state", "=", "in_queue"),
+            ])
+            for m in queued_drip_mailings:
+                try:
+                    m.drip_action_group_schedule_id._dispatch_mailing_sync(m)
+                    flushed_mailings += 1
+                except Exception as exc:
+                    _logger.warning("Failed to flush queued drip mailing %s: %s", m.id, exc)
         except Exception as exc:
-            _logger.warning("Could not flush mass mailing queue: %s", exc)
+            _logger.warning("Could not query queued drip mailings: %s", exc)
         try:
             self.env["mail.mail"].sudo().process_email_queue()
         except Exception as exc:
@@ -177,7 +207,7 @@ class DripActionGroupSchedule(models.Model):
             "tag": "display_notification",
             "params": {
                 "title": _("Action Group Catch-Up"),
-                "message": _("Processed %d due campaign(s).") % processed,
+                "message": _("Processed %d due campaign(s) and flushed %d queued mailing(s).") % (processed, flushed_mailings),
                 "type": "success",
                 "sticky": False,
             },
@@ -247,29 +277,26 @@ class DripActionGroupSchedule(models.Model):
 
         new_mailing.write({"mailing_domain": repr(self._get_recipient_domain())})
 
-        # Immediate synchronous send for test/small campaigns so Step #1 sends immediately without sitting In Queue
+        # Transition through Odoo's standard launch/queue setup first so recipients & dates are valid
+        try:
+            new_mailing.action_launch()
+        except Exception:
+            try:
+                new_mailing.action_put_in_queue()
+            except Exception as exc2:
+                raise UserError(_("Failed to queue Step #%d mailing: %s") % (cycle_number, exc2))
+
         immediate_mode = bool(self.custom_interval_minutes > 0 or len(eligible_contacts) <= 50)
-        sent_sync = False
+        sync_note = ""
         if immediate_mode:
             try:
-                new_mailing.action_send_mail()
-                try:
-                    self.env["mail.mail"].sudo().process_email_queue()
-                except Exception as queue_exc:
-                    _logger.warning("process_email_queue after action_send_mail failed: %s", queue_exc)
-                sent_sync = True
+                dispatched_cnt = self._dispatch_mailing_sync(new_mailing)
+                sync_note = _(" | Sync sent: %d | State: %s | From: %s") % (dispatched_cnt, new_mailing.state, email_from)
             except Exception as exc:
-                _logger.warning("Synchronous action_send_mail failed (%s), falling back to queue", exc)
+                _logger.warning("Synchronous dispatch failed for mailing %s (%s), left in queue", new_mailing.id, exc)
+                sync_note = _(" | Left in queue (%s)") % exc
 
-        if not sent_sync:
-            try:
-                new_mailing.action_launch()
-            except Exception:
-                try:
-                    new_mailing.action_put_in_queue()
-                except Exception as exc2:
-                    raise UserError(_("Failed to dispatch Step #%d mailing: %s") % (cycle_number, exc2))
-
+        if not immediate_mode or new_mailing.state == "in_queue":
             for cron_xmlid in ("mass_mailing.ir_cron_mass_mailing_queue", "mail.ir_cron_mail_scheduler_action"):
                 try:
                     cron = self.env.ref(cron_xmlid, raise_if_not_found=False)
@@ -279,8 +306,8 @@ class DripActionGroupSchedule(models.Model):
                     pass
 
         self._log(_(
-            "Cycle %d: Dispatched mailing '%s' (ID %d) for %d eligible recipients."
-        ) % (cycle_number, new_mailing.subject, new_mailing.id, len(eligible_contacts)))
+            "Cycle %d: Created mailing '%s' (ID %d) for %d eligible recipients%s."
+        ) % (cycle_number, new_mailing.subject, new_mailing.id, len(eligible_contacts), sync_note))
         return new_mailing
 
     def _execute_single_step(self, step, cycle_number):
