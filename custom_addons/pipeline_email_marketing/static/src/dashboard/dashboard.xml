@@ -49,7 +49,7 @@
                         <select class="form-select form-select-sm" t-model="state.filters.action_group_id" t-on-change="onFilterChange">
                             <option value="">All Action Groups</option>
                             <t t-foreach="state.options.action_groups" t-as="ag" t-key="ag.id">
-                                <option t-att-value="ag.id"><t t-esc="ag.name"/></option>
+                                <option t-att-value="String(ag.id)"><t t-esc="ag.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -58,7 +58,7 @@
                         <select class="form-select form-select-sm" t-model="state.filters.schedule_id" t-on-change="onFilterChange">
                             <option value="">All Schedules</option>
                             <t t-foreach="state.options.schedules" t-as="s" t-key="s.id">
-                                <option t-att-value="s.id"><t t-esc="s.name"/></option>
+                                <option t-att-value="String(s.id)"><t t-esc="s.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -67,7 +67,7 @@
                         <select class="form-select form-select-sm" t-model="state.filters.mailing_list_id" t-on-change="onFilterChange">
                             <option value="">All Lists</option>
                             <t t-foreach="state.options.mailing_lists" t-as="ml" t-key="ml.id">
-                                <option t-att-value="ml.id"><t t-esc="ml.name"/></option>
+                                <option t-att-value="String(ml.id)"><t t-esc="ml.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -284,11 +284,11 @@
                                             <tr><th>Title / URL</th><th>Mailing</th><th class="text-end">Clicks</th></tr>
                                         </thead>
                                         <tbody>
-                                            <t t-foreach="state.dashboard.tables.top_link_trackers" t-as="lt" t-key="lt.id">
+                                            <t t-foreach="state.dashboard.tables.top_link_trackers" t-as="tracker" t-key="tracker.id">
                                                 <tr>
-                                                    <td class="text-truncate" style="max-width: 220px;" t-att-title="lt.url"><t t-esc="lt.title"/></td>
-                                                    <td><t t-esc="lt.mailing_subject"/></td>
-                                                    <td class="text-end fw-bold"><t t-esc="lt.count"/></td>
+                                                    <td class="text-truncate" style="max-width: 220px;" t-att-title="tracker.url"><t t-esc="tracker.title"/></td>
+                                                    <td><t t-esc="tracker.mailing_subject"/></td>
+                                                    <td class="text-end fw-bold"><t t-esc="tracker.count"/></td>
                                                 </tr>
                                             </t>
                                             <tr t-if="!state.dashboard.tables.top_link_trackers.length">
