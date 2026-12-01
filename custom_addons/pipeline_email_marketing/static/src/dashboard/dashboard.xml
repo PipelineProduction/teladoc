@@ -124,6 +124,9 @@
             </ul>
 
             <!-- Content Body -->
+            <div class="o_drip_body p-4" t-if="!state.dashboard">
+                <div class="alert alert-info py-2 mb-0">Loading live reporting metrics...</div>
+            </div>
             <div class="o_drip_body p-4" t-if="state.dashboard">
                 <div t-if="state.loading" class="alert alert-info py-2 mb-3">Refreshing live metrics...</div>
 

@@ -1,9 +1,21 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
+import {
+    Component,
+    onMounted,
+    onWillStart,
+    onWillUnmount,
+    proxy,
+    useState,
+} from "@odoo/owl";
 import { loadBundle, loadJS } from "@web/core/assets";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
+
+const makeReactive =
+    typeof proxy === "function"
+        ? proxy
+        : (typeof useState === "function" ? useState : (obj) => obj);
 
 export class DripReportingDashboard extends Component {
     static template = "pipeline_email_marketing.ReportingDashboard";
@@ -13,7 +25,7 @@ export class DripReportingDashboard extends Component {
         this.action = useService("action");
         this._charts = [];
 
-        this.state = useState({
+        this.state = makeReactive({
             loading: true,
             activeTab: "overview",
             options: {
@@ -43,7 +55,7 @@ export class DripReportingDashboard extends Component {
             recipientsPage: { rows: [], total: 0, offset: 0, limit: 50, search: "" },
         });
 
-        onWillStart(async () => {
+        const initDashboard = async () => {
             if (!window.Chart) {
                 try {
                     await loadBundle("web.chartjs_lib");
@@ -57,15 +69,25 @@ export class DripReportingDashboard extends Component {
             }
             this.state.options = await this.orm.call("drip.reporting.dashboard", "get_filter_options", []);
             await this.loadOverview();
-        });
+        };
 
-        onMounted(() => {
-            this.renderOverviewCharts();
-        });
+        if (typeof onWillStart === "function") {
+            onWillStart(initDashboard);
+        } else {
+            Promise.resolve().then(initDashboard);
+        }
 
-        onWillUnmount(() => {
-            this._destroyCharts();
-        });
+        if (typeof onMounted === "function") {
+            onMounted(() => {
+                this.renderOverviewCharts();
+            });
+        }
+
+        if (typeof onWillUnmount === "function") {
+            onWillUnmount(() => {
+                this._destroyCharts();
+            });
+        }
     }
 
     _destroyCharts() {
@@ -98,7 +120,7 @@ export class DripReportingDashboard extends Component {
             this.state.loading = false;
         }
         if (this.state.activeTab === "overview") {
-            requestAnimationFrame(() => this.renderOverviewCharts());
+            requestAnimationFrame(() => requestAnimationFrame(() => this.renderOverviewCharts()));
         }
     }
 
@@ -157,7 +179,7 @@ export class DripReportingDashboard extends Component {
     async selectTab(tab) {
         this.state.activeTab = tab;
         if (tab === "overview") {
-            requestAnimationFrame(() => this.renderOverviewCharts());
+            requestAnimationFrame(() => requestAnimationFrame(() => this.renderOverviewCharts()));
         } else if (tab === "campaigns") {
             await this.loadCampaignsPage(0);
         } else if (tab === "recipients") {
