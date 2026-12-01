@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onWillStart, onWillUnmount, useRef, useState } from "@odoo/owl";
+import { Component, onMounted, onWillStart, onWillUnmount, useState } from "@odoo/owl";
 import { loadBundle, loadJS } from "@web/core/assets";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
@@ -11,11 +11,6 @@ export class DripReportingDashboard extends Component {
     setup() {
         this.orm = useService("orm");
         this.action = useService("action");
-
-        this.monthlyChartRef = useRef("monthlyChart");
-        this.periodChartRef = useRef("periodChart");
-        this.cohortChartRef = useRef("cohortChart");
-        this.languageChartRef = useRef("languageChart");
         this._charts = [];
 
         this.state = useState({
@@ -170,6 +165,13 @@ export class DripReportingDashboard extends Component {
         }
     }
 
+    _getCanvas(chartName) {
+        const rootEl = this.__owl__?.bdom?.el instanceof Element
+            ? this.__owl__.bdom.el
+            : document.querySelector(".o_drip_reporting_dashboard");
+        return (rootEl || document).querySelector(`canvas[data-chart="${chartName}"]`);
+    }
+
     renderOverviewCharts() {
         this._destroyCharts();
         if (!window.Chart || !this.state.dashboard || this.state.activeTab !== "overview") {
@@ -177,9 +179,10 @@ export class DripReportingDashboard extends Component {
         }
         const { charts } = this.state.dashboard;
 
-        if (this.monthlyChartRef.el) {
+        const monthlyCanvas = this._getCanvas("monthlyChart");
+        if (monthlyCanvas) {
             const rows = charts.monthly || [];
-            this._charts.push(new window.Chart(this.monthlyChartRef.el.getContext("2d"), {
+            this._charts.push(new window.Chart(monthlyCanvas.getContext("2d"), {
                 type: "bar",
                 data: {
                     labels: rows.map((r) => r.month_key),
@@ -198,9 +201,10 @@ export class DripReportingDashboard extends Component {
             }));
         }
 
-        if (this.periodChartRef.el) {
+        const periodCanvas = this._getCanvas("periodChart");
+        if (periodCanvas) {
             const pc = charts.period_compare || { labels: [], current: [], previous: [] };
-            this._charts.push(new window.Chart(this.periodChartRef.el.getContext("2d"), {
+            this._charts.push(new window.Chart(periodCanvas.getContext("2d"), {
                 type: "bar",
                 data: {
                     labels: pc.labels,
@@ -217,9 +221,10 @@ export class DripReportingDashboard extends Component {
             }));
         }
 
-        if (this.cohortChartRef.el) {
+        const cohortCanvas = this._getCanvas("cohortChart");
+        if (cohortCanvas) {
             const cohorts = charts.by_cohort || [];
-            this._charts.push(new window.Chart(this.cohortChartRef.el.getContext("2d"), {
+            this._charts.push(new window.Chart(cohortCanvas.getContext("2d"), {
                 type: "bar",
                 data: {
                     labels: cohorts.map((c) => c.cohort),
@@ -238,9 +243,10 @@ export class DripReportingDashboard extends Component {
             }));
         }
 
-        if (this.languageChartRef.el) {
+        const languageCanvas = this._getCanvas("languageChart");
+        if (languageCanvas) {
             const langs = charts.by_language || [];
-            this._charts.push(new window.Chart(this.languageChartRef.el.getContext("2d"), {
+            this._charts.push(new window.Chart(languageCanvas.getContext("2d"), {
                 type: "bar",
                 data: {
                     labels: langs.map((l) => l.language),

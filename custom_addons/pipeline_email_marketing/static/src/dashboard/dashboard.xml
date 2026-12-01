@@ -180,13 +180,13 @@
                         <div class="col-12 col-lg-6">
                             <div class="card p-3 h-100">
                                 <h6 class="fw-bold mb-2">Mails Sent per Month</h6>
-                                <div class="o_drip_chart_box"><canvas t-ref="monthlyChart"/></div>
+                                <div class="o_drip_chart_box"><canvas data-chart="monthlyChart"/></div>
                             </div>
                         </div>
                         <div class="col-12 col-lg-6">
                             <div class="card p-3 h-100">
                                 <h6 class="fw-bold mb-2">Current Period (N) vs. Previous Period (N-1)</h6>
-                                <div class="o_drip_chart_box"><canvas t-ref="periodChart"/></div>
+                                <div class="o_drip_chart_box"><canvas data-chart="periodChart"/></div>
                             </div>
                         </div>
                     </div>
@@ -196,13 +196,13 @@
                         <div class="col-12 col-lg-6">
                             <div class="card p-3 h-100">
                                 <h6 class="fw-bold mb-2">Performance by Cohort Group</h6>
-                                <div class="o_drip_chart_box"><canvas t-ref="cohortChart"/></div>
+                                <div class="o_drip_chart_box"><canvas data-chart="cohortChart"/></div>
                             </div>
                         </div>
                         <div class="col-12 col-lg-6">
                             <div class="card p-3 h-100">
                                 <h6 class="fw-bold mb-2">English vs. Spanish Performance</h6>
-                                <div class="o_drip_chart_box"><canvas t-ref="languageChart"/></div>
+                                <div class="o_drip_chart_box"><canvas data-chart="languageChart"/></div>
                             </div>
                         </div>
                     </div>
