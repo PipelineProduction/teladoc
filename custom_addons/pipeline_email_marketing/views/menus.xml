@@ -48,6 +48,35 @@
               action="action_drip_product_mapping"
               sequence="10"/>
 
+    <menuitem id="menu_drip_reporting_category"
+              name="Reporting"
+              parent="menu_drip_process_root"
+              sequence="25"/>
+
+    <menuitem id="menu_drip_reporting_dashboard"
+              name="Reporting Dashboard"
+              parent="menu_drip_reporting_category"
+              action="action_drip_reporting_dashboard"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_trace_report"
+              name="Delivery &amp; Engagement Analysis"
+              parent="menu_drip_reporting_category"
+              action="action_drip_trace_report"
+              sequence="20"/>
+
+    <menuitem id="menu_drip_step_funnel_report"
+              name="Action Group Step Funnel"
+              parent="menu_drip_reporting_category"
+              action="action_drip_step_funnel_report"
+              sequence="30"/>
+
+    <menuitem id="menu_drip_link_tracker_report"
+              name="Link Clicks &amp; Trackers"
+              parent="menu_drip_reporting_category"
+              action="action_drip_link_tracker_report"
+              sequence="40"/>
+
     <menuitem id="menu_drip_config_category"
               name="Configuration"
               parent="menu_drip_process_root"

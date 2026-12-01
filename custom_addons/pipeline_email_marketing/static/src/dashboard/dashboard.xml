@@ -1,0 +1,458 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="pipeline_email_marketing.ReportingDashboard">
+        <div class="o_drip_reporting_dashboard o_action">
+            <!-- Header Bar -->
+            <div class="o_drip_header d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3 bg-white border-bottom">
+                <div>
+                    <h2 class="mb-0 fw-bold text-dark">Email Marketing Reporting</h2>
+                    <small class="text-muted" t-if="state.dashboard and state.dashboard.window.date_from">
+                        Live data: <t t-esc="state.dashboard.window.date_from"/> to <t t-esc="state.dashboard.window.date_to"/>
+                    </small>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_trace_report')">
+                        Pivot &amp; Graph Analysis
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.downloadCsv(state.activeTab === 'recipients' ? 'recipients' : (state.activeTab === 'funnel' ? 'funnel' : 'campaigns'))">
+                        Export CSV (Excel)
+                    </button>
+                    <button class="btn btn-primary btn-sm" t-on-click="() => this.onFilterChange()">
+                        Refresh
+                    </button>
+                </div>
+            </div>
+
+            <!-- Global Filter Bar -->
+            <div class="o_drip_filters px-4 py-2 bg-light border-bottom">
+                <div class="row g-2 align-items-end">
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Period</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.date_preset" t-on-change="onFilterChange">
+                            <option value="last_7_days">Last 7 Days</option>
+                            <option value="last_30_days">Last 30 Days</option>
+                            <option value="last_12_months">Last 12 Months</option>
+                            <option value="all_time">All Time</option>
+                            <option value="custom">Custom Range</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2" t-if="state.filters.date_preset === 'custom'">
+                        <label class="form-label form-label-sm mb-1 text-muted">From</label>
+                        <input type="date" class="form-control form-control-sm" t-model="state.filters.date_from" t-on-change="onFilterChange"/>
+                    </div>
+                    <div class="col-6 col-md-2" t-if="state.filters.date_preset === 'custom'">
+                        <label class="form-label form-label-sm mb-1 text-muted">To</label>
+                        <input type="date" class="form-control form-control-sm" t-model="state.filters.date_to" t-on-change="onFilterChange"/>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Action Group</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.action_group_id" t-on-change="onFilterChange">
+                            <option value="">All Action Groups</option>
+                            <t t-foreach="state.options.action_groups" t-as="ag" t-key="ag.id">
+                                <option t-att-value="ag.id"><t t-esc="ag.name"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Scheduled Campaign</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.schedule_id" t-on-change="onFilterChange">
+                            <option value="">All Schedules</option>
+                            <t t-foreach="state.options.schedules" t-as="s" t-key="s.id">
+                                <option t-att-value="s.id"><t t-esc="s.name"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Mailing List</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.mailing_list_id" t-on-change="onFilterChange">
+                            <option value="">All Lists</option>
+                            <t t-foreach="state.options.mailing_lists" t-as="ml" t-key="ml.id">
+                                <option t-att-value="ml.id"><t t-esc="ml.name"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-1">
+                        <label class="form-label form-label-sm mb-1 text-muted">Cohort</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.cohort_group" t-on-change="onFilterChange">
+                            <option value="">All</option>
+                            <t t-foreach="state.options.cohorts" t-as="c" t-key="c">
+                                <option t-att-value="c"><t t-esc="c"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-1">
+                        <label class="form-label form-label-sm mb-1 text-muted">Language</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.language" t-on-change="onFilterChange">
+                            <option value="">All</option>
+                            <t t-foreach="state.options.languages" t-as="lang" t-key="lang">
+                                <option t-att-value="lang"><t t-esc="lang"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-1">
+                        <label class="form-label form-label-sm mb-1 text-muted">Status</label>
+                        <select class="form-select form-select-sm" t-model="state.filters.trace_status" t-on-change="onFilterChange">
+                            <option value="">All</option>
+                            <option value="sent">Delivered</option>
+                            <option value="open">Opened</option>
+                            <option value="reply">Replied</option>
+                            <option value="bounce">Bounced</option>
+                            <option value="error">Failed</option>
+                            <option value="cancel">Cancelled</option>
+                        </select>
+                    </div>
+                    <div class="col-auto">
+                        <button class="btn btn-link btn-sm text-decoration-none px-1" t-on-click="resetFilters">Reset</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <ul class="nav nav-tabs px-4 pt-2 bg-white">
+                <li class="nav-item">
+                    <a href="#" t-attf-class="nav-link {{ state.activeTab === 'overview' ? 'active fw-semibold' : '' }}" t-on-click.prevent="() => this.selectTab('overview')">Overview</a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" t-attf-class="nav-link {{ state.activeTab === 'campaigns' ? 'active fw-semibold' : '' }}" t-on-click.prevent="() => this.selectTab('campaigns')">Campaigns</a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" t-attf-class="nav-link {{ state.activeTab === 'funnel' ? 'active fw-semibold' : '' }}" t-on-click.prevent="() => this.selectTab('funnel')">Action Groups &amp; Drip Steps</a>
+                </li>
+                <li class="nav-item">
+                    <a href="#" t-attf-class="nav-link {{ state.activeTab === 'recipients' ? 'active fw-semibold' : '' }}" t-on-click.prevent="() => this.selectTab('recipients')">Recipients</a>
+                </li>
+            </ul>
+
+            <!-- Content Body -->
+            <div class="o_drip_body p-4" t-if="state.dashboard">
+                <div t-if="state.loading" class="alert alert-info py-2 mb-3">Refreshing live metrics...</div>
+
+                <!-- TAB 1: OVERVIEW -->
+                <t t-if="state.activeTab === 'overview'">
+                    <!-- KPI Cards -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">Total Sent</div>
+                                <div class="fs-3 fw-bold"><t t-esc="state.dashboard.kpis.total"/></div>
+                                <small t-att-class="deltaClass(state.dashboard.deltas.total)">vs prev: <t t-esc="formatDelta(state.dashboard.deltas.total)"/></small>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">Delivered</div>
+                                <div class="fs-3 fw-bold"><t t-esc="state.dashboard.kpis.delivered"/> <span class="fs-6 text-muted">(<t t-esc="state.dashboard.kpis.delivery_rate"/>%)</span></div>
+                                <small t-att-class="deltaClass(state.dashboard.deltas.delivery_rate)">rate vs prev: <t t-esc="formatDelta(state.dashboard.deltas.delivery_rate)"/></small>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">Opened</div>
+                                <div class="fs-3 fw-bold text-primary"><t t-esc="state.dashboard.kpis.opened"/> <span class="fs-6 text-muted">(<t t-esc="state.dashboard.kpis.open_rate"/>%)</span></div>
+                                <small t-att-class="deltaClass(state.dashboard.deltas.open_rate)">rate vs prev: <t t-esc="formatDelta(state.dashboard.deltas.open_rate)"/></small>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">Clicked (CTR / CTOR)</div>
+                                <div class="fs-3 fw-bold text-success"><t t-esc="state.dashboard.kpis.clicked"/> <span class="fs-6 text-muted">(<t t-esc="state.dashboard.kpis.ctr"/>%)</span></div>
+                                <small class="text-muted">CTOR: <t t-esc="state.dashboard.kpis.ctor"/>% | Eng: <t t-esc="state.dashboard.kpis.engagement_rate"/>%</small>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">Bounced &amp; Unsub</div>
+                                <div class="fs-3 fw-bold text-danger"><t t-esc="state.dashboard.kpis.bounced"/> / <t t-esc="state.dashboard.kpis.unsubscribed"/></div>
+                                <small class="text-muted">Bounce: <t t-esc="state.dashboard.kpis.bounce_rate"/>% | Unsub: <t t-esc="state.dashboard.kpis.unsubscribe_rate"/>%</small>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3 col-xl-2">
+                            <div class="card o_drip_kpi_card h-100 p-3">
+                                <div class="text-muted small">App Registrations</div>
+                                <div class="fs-3 fw-bold text-warning"><t t-esc="state.dashboard.kpis.registered_contacts"/> <span class="fs-6 text-muted">(<t t-esc="state.dashboard.kpis.conversion_rate"/>%)</span></div>
+                                <small class="text-muted">New subs: <t t-esc="state.dashboard.kpis.new_subscribers"/></small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Row 1 -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-lg-6">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Mails Sent per Month</h6>
+                                <div class="o_drip_chart_box"><canvas t-ref="monthlyChart"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Current Period (N) vs. Previous Period (N-1)</h6>
+                                <div class="o_drip_chart_box"><canvas t-ref="periodChart"/></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Row 2 -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-12 col-lg-6">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Performance by Cohort Group</h6>
+                                <div class="o_drip_chart_box"><canvas t-ref="cohortChart"/></div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">English vs. Spanish Performance</h6>
+                                <div class="o_drip_chart_box"><canvas t-ref="languageChart"/></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Top 10 Recent Mailings -->
+                    <div class="card p-3 mb-4">
+                        <h6 class="fw-bold mb-2">Top 10 Recent Mailing Campaigns</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Sent Date</th>
+                                        <th>Subject</th>
+                                        <th>Action Group</th>
+                                        <th class="text-end">Sent</th>
+                                        <th class="text-end">Received (%)</th>
+                                        <th class="text-end">Opened (%)</th>
+                                        <th class="text-end">Clicks (%)</th>
+                                        <th class="text-end">Replied (%)</th>
+                                        <th class="text-end">Bounced (%)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="state.dashboard.tables.recent_campaigns" t-as="row" t-key="row.id">
+                                        <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
+                                            <td><t t-esc="row.sent_date"/></td>
+                                            <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
+                                            <td><t t-esc="row.action_group_name || '-'"/></td>
+                                            <td class="text-end"><t t-esc="row.total"/></td>
+                                            <td class="text-end"><t t-esc="row.received_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.opened_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.clicks_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.replied_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.bounced_pct"/>%</td>
+                                        </tr>
+                                    </t>
+                                    <tr t-if="!state.dashboard.tables.recent_campaigns.length">
+                                        <td colspan="9" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Bottom Grid: In Preparation + Top Link Trackers + Failure Reasons -->
+                    <div class="row g-3">
+                        <div class="col-12 col-lg-5">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Mailing Campaigns in Preparation</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover mb-0">
+                                        <thead class="table-light">
+                                            <tr><th>Scheduled</th><th>Subject</th><th>Responsible</th><th>Status</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="state.dashboard.tables.campaigns_in_preparation" t-as="prep" t-key="prep.id">
+                                                <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', prep.id)">
+                                                    <td><t t-esc="prep.schedule_date || '-'"/></td>
+                                                    <td class="text-primary"><t t-esc="prep.subject"/></td>
+                                                    <td><t t-esc="prep.responsible"/></td>
+                                                    <td><span class="badge text-bg-secondary"><t t-esc="prep.state"/></span></td>
+                                                </tr>
+                                            </t>
+                                            <tr t-if="!state.dashboard.tables.campaigns_in_preparation.length">
+                                                <td colspan="4" class="text-center text-muted py-3">No draft/queued campaigns.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-5">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Top 10 Link Trackers</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover mb-0">
+                                        <thead class="table-light">
+                                            <tr><th>Title / URL</th><th>Mailing</th><th class="text-end">Clicks</th></tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="state.dashboard.tables.top_link_trackers" t-as="lt" t-key="lt.id">
+                                                <tr>
+                                                    <td class="text-truncate" style="max-width: 220px;" t-att-title="lt.url"><t t-esc="lt.title"/></td>
+                                                    <td><t t-esc="lt.mailing_subject"/></td>
+                                                    <td class="text-end fw-bold"><t t-esc="lt.count"/></td>
+                                                </tr>
+                                            </t>
+                                            <tr t-if="!state.dashboard.tables.top_link_trackers.length">
+                                                <td colspan="3" class="text-center text-muted py-3">No tracked link clicks yet.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-2">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Non-Delivery / Opt-Outs</h6>
+                                <table class="table table-sm mb-0">
+                                    <thead class="table-light">
+                                        <tr><th>Reason</th><th class="text-end">Count</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="state.dashboard.tables.failure_reasons" t-as="fr" t-key="fr_index">
+                                            <tr><td><t t-esc="fr.reason"/></td><td class="text-end fw-semibold"><t t-esc="fr.count"/></td></tr>
+                                        </t>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 2: CAMPAIGNS -->
+                <t t-if="state.activeTab === 'campaigns'">
+                    <div class="card p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+                            <h6 class="fw-bold mb-0">All Campaign Mailings (<t t-esc="state.campaignsPage.total"/>)</h6>
+                            <div class="d-flex gap-2">
+                                <input type="text" class="form-control form-control-sm" placeholder="Search subject..." t-model="state.campaignsPage.search" t-on-change="() => this.loadCampaignsPage(0)"/>
+                            </div>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Sent Date</th><th>Subject</th><th>Action Group</th><th>Step</th><th>List</th>
+                                        <th class="text-end">Total</th><th class="text-end">Delivered</th><th class="text-end">Opened</th>
+                                        <th class="text-end">Clicked</th><th class="text-end">Bounced</th><th class="text-end">Open %</th><th class="text-end">Click %</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="state.campaignsPage.rows" t-as="row" t-key="row.id">
+                                        <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
+                                            <td><t t-esc="row.sent_date"/></td>
+                                            <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
+                                            <td><t t-esc="row.action_group_name || '-'"/></td>
+                                            <td><t t-esc="row.step_number || '-'"/></td>
+                                            <td><t t-esc="row.mailing_list_name || '-'"/></td>
+                                            <td class="text-end"><t t-esc="row.total"/></td>
+                                            <td class="text-end"><t t-esc="row.delivered"/></td>
+                                            <td class="text-end"><t t-esc="row.opened"/></td>
+                                            <td class="text-end"><t t-esc="row.clicked"/></td>
+                                            <td class="text-end"><t t-esc="row.bounced"/></td>
+                                            <td class="text-end"><t t-esc="row.opened_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.clicks_pct"/>%</td>
+                                        </tr>
+                                    </t>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-2" t-if="state.campaignsPage.total > state.campaignsPage.limit">
+                            <button class="btn btn-sm btn-outline-secondary" t-att-disabled="state.campaignsPage.offset === 0" t-on-click="() => this.loadCampaignsPage(Math.max(0, state.campaignsPage.offset - state.campaignsPage.limit))">Prev</button>
+                            <button class="btn btn-sm btn-outline-secondary" t-att-disabled="state.campaignsPage.offset + state.campaignsPage.limit >= state.campaignsPage.total" t-on-click="() => this.loadCampaignsPage(state.campaignsPage.offset + state.campaignsPage.limit)">Next</button>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 3: ACTION GROUPS & DRIP STEPS -->
+                <t t-if="state.activeTab === 'funnel'">
+                    <div class="card p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h6 class="fw-bold mb-0">Action Group &amp; Drip Step Execution Funnel</h6>
+                            <button class="btn btn-sm btn-outline-secondary" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_step_funnel_report')">Open Step Funnel Pivot</button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Action Group</th><th>Scheduled Campaign</th><th>Cycle</th><th>Step</th><th>Type</th>
+                                        <th>Executed</th><th class="text-end">Targeted</th><th class="text-end">Delivered</th>
+                                        <th class="text-end">Opened</th><th class="text-end">Clicked</th><th class="text-end">Bounced</th>
+                                        <th class="text-end">Open %</th><th class="text-end">Click %</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="state.dashboard.tables.action_group_funnel" t-as="st" t-key="st.id">
+                                        <tr class="cursor-pointer" t-on-click="() => this.openRecord('drip.action.group.schedule', st.schedule_id)">
+                                            <td><t t-esc="st.action_group_name"/></td>
+                                            <td class="text-primary"><t t-esc="st.schedule_name"/></td>
+                                            <td><t t-esc="st.cycle_number"/></td>
+                                            <td><t t-esc="st.step_name"/></td>
+                                            <td><span class="badge text-bg-light"><t t-esc="st.action_type"/></span></td>
+                                            <td><t t-esc="st.executed_at"/></td>
+                                            <td class="text-end"><t t-esc="st.targeted"/></td>
+                                            <td class="text-end"><t t-esc="st.delivered"/></td>
+                                            <td class="text-end"><t t-esc="st.opened"/></td>
+                                            <td class="text-end"><t t-esc="st.clicked"/></td>
+                                            <td class="text-end"><t t-esc="st.bounced"/></td>
+                                            <td class="text-end"><t t-esc="st.open_rate"/>%</td>
+                                            <td class="text-end"><t t-esc="st.ctr"/>%</td>
+                                        </tr>
+                                    </t>
+                                    <tr t-if="!state.dashboard.tables.action_group_funnel.length">
+                                        <td colspan="13" class="text-center text-muted py-3">No executed drip steps found.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </t>
+
+                <!-- TAB 4: RECIPIENTS -->
+                <t t-if="state.activeTab === 'recipients'">
+                    <div class="card p-3">
+                        <div class="d-flex justify-content-between align-items-center mb-3 gap-2">
+                            <h6 class="fw-bold mb-0">Recipient Activity (<t t-esc="state.recipientsPage.total"/>)</h6>
+                            <input type="text" class="form-control form-control-sm w-auto" placeholder="Search email, name, subject..." t-model="state.recipientsPage.search" t-on-change="() => this.loadRecipientsPage(0)"/>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Name</th><th>Email</th><th>Mailing</th><th>Cohort</th><th>Language</th>
+                                        <th>Sent</th><th>Opened</th><th>Clicked</th><th>Status</th><th>App Reg.</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <t t-foreach="state.recipientsPage.rows" t-as="r" t-key="r.id">
+                                        <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.contact', r.contact_id)">
+                                            <td class="text-primary"><t t-esc="r.contact_name"/></td>
+                                            <td><t t-esc="r.email"/></td>
+                                            <td><t t-esc="r.campaign_subject"/></td>
+                                            <td><t t-esc="r.cohort_group"/></td>
+                                            <td><t t-esc="r.language"/></td>
+                                            <td><t t-esc="r.sent_datetime"/></td>
+                                            <td><t t-esc="r.open_datetime || '-'"/></td>
+                                            <td><t t-esc="r.links_click_datetime || '-'"/></td>
+                                            <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span></td>
+                                            <td><t t-esc="r.app_registered"/></td>
+                                        </tr>
+                                    </t>
+                                    <tr t-if="!state.recipientsPage.rows.length">
+                                        <td colspan="10" class="text-center text-muted py-3">No recipient trace rows match current filters.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center mt-2" t-if="state.recipientsPage.total > state.recipientsPage.limit">
+                            <small class="text-muted">Showing <t t-esc="state.recipientsPage.offset + 1"/>–<t t-esc="Math.min(state.recipientsPage.total, state.recipientsPage.offset + state.recipientsPage.limit)"/> of <t t-esc="state.recipientsPage.total"/></small>
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-outline-secondary" t-att-disabled="state.recipientsPage.offset === 0" t-on-click="() => this.loadRecipientsPage(Math.max(0, state.recipientsPage.offset - state.recipientsPage.limit))">Prev</button>
+                                <button class="btn btn-sm btn-outline-secondary" t-att-disabled="state.recipientsPage.offset + state.recipientsPage.limit >= state.recipientsPage.total" t-on-click="() => this.loadRecipientsPage(state.recipientsPage.offset + state.recipientsPage.limit)">Next</button>
+                            </div>
+                        </div>
+                    </div>
+                </t>
+            </div>
+        </div>
+    </t>
+</templates>

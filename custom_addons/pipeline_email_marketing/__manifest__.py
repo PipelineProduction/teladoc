@@ -1,7 +1,7 @@
 {
     "name": "Pipeline Email marketing",
     "summary": "Multi-Client Member Onboarding, Automated Drip Campaigns, Dynamic List Rules & Google Sheets Sync",
-    "version": "20.0.1.0.16",
+    "version": "20.0.1.0.17",
     "category": "Marketing/Email Marketing",
     "license": "LGPL-3",
     "author": "Pipeline Digital",
@@ -20,7 +20,7 @@ Key Features & Capabilities:
 * **Member Lifecycle Imports**: Generic Eligibility Import, Registration Import, Product/Cohort Mapping, and Member Removal workflows.
 * **Gmail-Safe Email Delivery**: Hardened inline layout helpers preserving Odoo visual editor editability (`body_arch`) alongside Gmail-compatible output (`body_html`).
     """,
-    "depends": ["mass_mailing", "mail"],
+    "depends": ["mass_mailing", "mail", "web"],
     "data": [
         "security/security.xml",
         "security/ir.access.csv",
@@ -38,9 +38,17 @@ Key Features & Capabilities:
         "views/action_group_schedule_views.xml",
         "views/mailing_list_views.xml",
         "views/setup_wizard_views.xml",
+        "views/reporting_views.xml",
         "views/menus.xml",
         "data/upgrade_cleanup.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "pipeline_email_marketing/static/src/dashboard/dashboard.scss",
+            "pipeline_email_marketing/static/src/dashboard/dashboard.js",
+            "pipeline_email_marketing/static/src/dashboard/dashboard.xml",
+        ],
+    },
     "installable": True,
     "application": True,
 }

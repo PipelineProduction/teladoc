@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- ================================================================ -->
+    <!-- 1. Interactive OWL Reporting Dashboard Client Action             -->
+    <!-- ================================================================ -->
+    <record id="action_drip_reporting_dashboard" model="ir.actions.client">
+        <field name="name">Email Marketing Reporting</field>
+        <field name="tag">pipeline_email_marketing.reporting_dashboard</field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 2. Trace / Engagement SQL Analytics (drip.mailing.trace.report)  -->
+    <!-- ================================================================ -->
+    <record id="view_drip_trace_report_pivot" model="ir.ui.view">
+        <field name="name">drip.mailing.trace.report.pivot</field>
+        <field name="model">drip.mailing.trace.report</field>
+        <field name="arch" type="xml">
+            <pivot string="Delivery &amp; Engagement Analysis" sample="1">
+                <field name="mailing_id" type="row"/>
+                <field name="trace_status" type="col"/>
+                <field name="total_count" type="measure"/>
+                <field name="sent_count" type="measure"/>
+                <field name="opened_count" type="measure"/>
+                <field name="clicked_count" type="measure"/>
+                <field name="replied_count" type="measure"/>
+                <field name="bounced_count" type="measure"/>
+                <field name="error_count" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_drip_trace_report_graph" model="ir.ui.view">
+        <field name="name">drip.mailing.trace.report.graph</field>
+        <field name="model">drip.mailing.trace.report</field>
+        <field name="arch" type="xml">
+            <graph string="Engagement Trend" type="bar" stacked="True" sample="1">
+                <field name="event_date" interval="day"/>
+                <field name="trace_status"/>
+                <field name="total_count" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_drip_trace_report_list" model="ir.ui.view">
+        <field name="name">drip.mailing.trace.report.list</field>
+        <field name="model">drip.mailing.trace.report</field>
+        <field name="arch" type="xml">
+            <list string="Delivery &amp; Engagement Traces" create="false" edit="false" delete="false">
+                <field name="event_date"/>
+                <field name="mailing_id"/>
+                <field name="action_group_id" optional="show"/>
+                <field name="step_number" optional="show"/>
+                <field name="mailing_list_id" optional="show"/>
+                <field name="email"/>
+                <field name="cohort_group" optional="show"/>
+                <field name="language" optional="hide"/>
+                <field name="is_registered" optional="show"/>
+                <field name="trace_status" widget="badge"
+                       decoration-success="trace_status in ('open', 'reply')"
+                       decoration-info="trace_status == 'sent'"
+                       decoration-warning="trace_status == 'outgoing'"
+                       decoration-danger="trace_status in ('bounce', 'error', 'cancel')"/>
+                <field name="failure_type" optional="show"/>
+                <field name="sent_datetime" optional="hide"/>
+                <field name="open_datetime" optional="hide"/>
+                <field name="links_click_datetime" optional="hide"/>
+                <field name="reply_datetime" optional="hide"/>
+                <field name="unsubscribed_count" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_trace_report_search" model="ir.ui.view">
+        <field name="name">drip.mailing.trace.report.search</field>
+        <field name="model">drip.mailing.trace.report</field>
+        <field name="arch" type="xml">
+            <search string="Search Delivery &amp; Engagement Traces">
+                <field name="email"/>
+                <field name="subject"/>
+                <field name="mailing_id"/>
+                <field name="action_group_id"/>
+                <field name="mailing_list_id"/>
+                <field name="cohort_group"/>
+                <filter string="Sent" name="filter_sent" domain="[('sent_count', '&gt;', 0)]"/>
+                <filter string="Opened" name="filter_opened" domain="[('opened_count', '&gt;', 0)]"/>
+                <filter string="Clicked" name="filter_clicked" domain="[('clicked_count', '&gt;', 0)]"/>
+                <filter string="Replied" name="filter_replied" domain="[('replied_count', '&gt;', 0)]"/>
+                <filter string="Bounced" name="filter_bounced" domain="[('bounced_count', '&gt;', 0)]"/>
+                <filter string="Errors" name="filter_error" domain="[('error_count', '&gt;', 0)]"/>
+                <filter string="Unsubscribed" name="filter_unsubscribed" domain="[('unsubscribed_count', '&gt;', 0)]"/>
+                <separator/>
+                <filter string="Registered Members" name="filter_registered" domain="[('is_registered', '=', True)]"/>
+                <filter string="Unregistered Members" name="filter_unregistered" domain="[('is_registered', '=', False)]"/>
+                <separator/>
+                <filter string="Event Date" name="filter_event_date" date="event_date"/>
+                <group string="Group By">
+                    <filter string="Mailing" name="group_mailing" context="{'group_by': 'mailing_id'}"/>
+                    <filter string="Action Group" name="group_action_group" context="{'group_by': 'action_group_id'}"/>
+                    <filter string="Mailing List" name="group_mailing_list" context="{'group_by': 'mailing_list_id'}"/>
+                    <filter string="Cohort" name="group_cohort" context="{'group_by': 'cohort_group'}"/>
+                    <filter string="Language" name="group_language" context="{'group_by': 'language'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'trace_status'}"/>
+                    <filter string="Event Date" name="group_event_date" context="{'group_by': 'event_date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_drip_trace_report" model="ir.actions.act_window">
+        <field name="name">Delivery &amp; Engagement Analysis</field>
+        <field name="res_model">drip.mailing.trace.report</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="search_view_id" ref="view_drip_trace_report_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No email trace records yet.
+            </p>
+            <p>
+                Delivery, open, click, reply, bounce, and error metrics populate automatically from live Odoo mailings.
+            </p>
+        </field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 3. Action Group Step Funnel SQL Analytics                        -->
+    <!-- ================================================================ -->
+    <record id="view_drip_step_funnel_report_pivot" model="ir.ui.view">
+        <field name="name">drip.step.funnel.report.pivot</field>
+        <field name="model">drip.step.funnel.report</field>
+        <field name="arch" type="xml">
+            <pivot string="Action Group Step Funnel" sample="1">
+                <field name="action_group_id" type="row"/>
+                <field name="step_name" type="row"/>
+                <field name="cycle_number" type="col"/>
+                <field name="affected_count" type="measure"/>
+                <field name="sent_count" type="measure"/>
+                <field name="opened_count" type="measure"/>
+                <field name="clicked_count" type="measure"/>
+                <field name="bounced_count" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_drip_step_funnel_report_graph" model="ir.ui.view">
+        <field name="name">drip.step.funnel.report.graph</field>
+        <field name="model">drip.step.funnel.report</field>
+        <field name="arch" type="xml">
+            <graph string="Action Group Step Funnel" type="bar" sample="1">
+                <field name="step_name"/>
+                <field name="sent_count" type="measure"/>
+                <field name="opened_count" type="measure"/>
+                <field name="clicked_count" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_drip_step_funnel_report_list" model="ir.ui.view">
+        <field name="name">drip.step.funnel.report.list</field>
+        <field name="model">drip.step.funnel.report</field>
+        <field name="arch" type="xml">
+            <list string="Action Group Step Funnel" create="false" edit="false" delete="false">
+                <field name="executed_at"/>
+                <field name="schedule_id"/>
+                <field name="action_group_id"/>
+                <field name="mailing_list_id" optional="show"/>
+                <field name="cycle_number"/>
+                <field name="step_name"/>
+                <field name="action_type"/>
+                <field name="mailing_id" optional="show"/>
+                <field name="affected_count"/>
+                <field name="sent_count"/>
+                <field name="opened_count"/>
+                <field name="clicked_count"/>
+                <field name="bounced_count"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_step_funnel_report_search" model="ir.ui.view">
+        <field name="name">drip.step.funnel.report.search</field>
+        <field name="model">drip.step.funnel.report</field>
+        <field name="arch" type="xml">
+            <search string="Search Action Group Step Funnel">
+                <field name="schedule_id"/>
+                <field name="action_group_id"/>
+                <field name="mailing_list_id"/>
+                <field name="step_name"/>
+                <filter string="Send Email Steps" name="filter_send_email" domain="[('action_type', '=', 'send_email')]"/>
+                <filter string="Executed Date" name="filter_executed_at" date="executed_at"/>
+                <group string="Group By">
+                    <filter string="Action Group" name="group_action_group" context="{'group_by': 'action_group_id'}"/>
+                    <filter string="Schedule" name="group_schedule" context="{'group_by': 'schedule_id'}"/>
+                    <filter string="Step" name="group_step" context="{'group_by': 'step_name'}"/>
+                    <filter string="Mailing List" name="group_list" context="{'group_by': 'mailing_list_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_drip_step_funnel_report" model="ir.actions.act_window">
+        <field name="name">Action Group Step Funnel</field>
+        <field name="res_model">drip.step.funnel.report</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="search_view_id" ref="view_drip_step_funnel_report_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No executed drip steps yet.
+            </p>
+            <p>
+                Step execution counts and mailing engagement funnel metrics appear here once drip schedules run.
+            </p>
+        </field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 4. Link Clicks & Trackers Analytics                              -->
+    <!-- ================================================================ -->
+    <record id="action_drip_link_tracker_report" model="ir.actions.act_window">
+        <field name="name">Link Clicks &amp; Trackers</field>
+        <field name="res_model">link.tracker</field>
+        <field name="view_mode">list,graph,pivot,form</field>
+        <field name="domain">[('mass_mailing_id', '!=', False)]</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                No tracked links for email campaigns yet.
+            </p>
+            <p>
+                Tracked link clicks from Email Marketing mailings appear automatically here.
+            </p>
+        </field>
+    </record>
+</odoo>

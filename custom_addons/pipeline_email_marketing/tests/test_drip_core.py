@@ -584,3 +584,90 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertNotIn("o_stacking_wrapper", rendered)
         self.assertNotIn("1320px", rendered)
         self.assertIn("design-element", m.body_arch)
+
+    def test_reporting_dashboard_real_data_and_sql_views(self):
+        """Reporting service and SQL report views aggregate live mailings, traces, and drip funnel steps."""
+        Mailing = self.env["mailing.mailing"]
+        MailingList = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Trace = self.env["mailing.trace"]
+        Report = self.env["drip.reporting.dashboard"]
+
+        mlist = MailingList.create({"name": "Reporting Test List"})
+        c1 = Contact.create({
+            "name": "Alice Report",
+            "email": "alice.report@example.com",
+            "x_studio_cohort_group": "Cohort A",
+            "x_studio_aetna_language": "English",
+            "x_studio_app_registered": "Yes",
+            "list_ids": [(4, mlist.id)],
+        })
+        c2 = Contact.create({
+            "name": "Bob Report",
+            "email": "bob.report@example.com",
+            "x_studio_cohort_group": "Cohort B",
+            "x_studio_aetna_language": "Spanish",
+            "x_studio_app_registered": "No",
+            "list_ids": [(4, mlist.id)],
+        })
+
+        mailing = Mailing.create({
+            "subject": "Welcome Email #1",
+            "is_template": False,
+            "state": "done",
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "contact_list_ids": [(4, mlist.id)],
+        })
+        now = fields.Datetime.now()
+        Trace.create({
+            "mass_mailing_id": mailing.id,
+            "model": "mailing.contact",
+            "res_id": c1.id,
+            "email": c1.email,
+            "trace_status": "open",
+            "sent_datetime": now,
+            "open_datetime": now,
+            "links_click_datetime": now,
+        })
+        Trace.create({
+            "mass_mailing_id": mailing.id,
+            "model": "mailing.contact",
+            "res_id": c2.id,
+            "email": c2.email,
+            "trace_status": "bounce",
+            "sent_datetime": now,
+            "failure_type": "mail_bounce",
+            "failure_reason": "550 User unknown",
+        })
+
+        options = Report.get_filter_options()
+        self.assertIn("mailing_lists", options)
+        self.assertIn("cohorts", options)
+
+        data = Report.get_dashboard_data({"date_preset": "all_time", "mailing_list_id": False})
+        self.assertGreaterEqual(data["kpis"]["total"], 2)
+        self.assertGreaterEqual(data["kpis"]["opened"], 1)
+        self.assertGreaterEqual(data["kpis"]["clicked"], 1)
+        self.assertGreaterEqual(data["kpis"]["bounced"], 1)
+        self.assertTrue(data["charts"]["by_cohort"])
+        self.assertTrue(data["charts"]["by_language"])
+
+        campaigns_page = Report.get_campaigns_page({"date_preset": "all_time"}, offset=0, limit=25, search="Welcome Email")
+        self.assertTrue(any(r["id"] == mailing.id for r in campaigns_page["rows"]))
+
+        recipients_page = Report.get_recipients_page({"date_preset": "all_time"}, offset=0, limit=25, search="alice.report")
+        self.assertEqual(recipients_page["total"], 1)
+        self.assertEqual(recipients_page["rows"][0]["app_registered"], "Yes")
+
+        csv_res = Report.export_report_csv({"date_preset": "all_time"}, section="campaigns", search="Welcome Email")
+        self.assertEqual(csv_res["filename"], "email_marketing_campaigns_report.csv")
+        self.assertTrue(csv_res["content_b64"])
+
+        trace_rows = self.env["drip.mailing.trace.report"].search([("mailing_id", "=", mailing.id)])
+        self.assertEqual(len(trace_rows), 2)
+        self.assertEqual(sum(trace_rows.mapped("opened_count")), 1)
+        self.assertEqual(sum(trace_rows.mapped("clicked_count")), 1)
+        self.assertEqual(sum(trace_rows.mapped("bounced_count")), 1)
+
+        funnel_model = self.env["drip.step.funnel.report"]
+        self.assertGreaterEqual(funnel_model.search_count([]), 0)
