@@ -93,7 +93,7 @@
                 <filter string="Unregistered Members" name="filter_unregistered" domain="[('is_registered', '=', False)]"/>
                 <separator/>
                 <filter string="Event Date" name="filter_event_date" date="event_date"/>
-                <group string="Group By">
+                <group>
                     <filter string="Mailing" name="group_mailing" context="{'group_by': 'mailing_id'}"/>
                     <filter string="Action Group" name="group_action_group" context="{'group_by': 'action_group_id'}"/>
                     <filter string="Mailing List" name="group_mailing_list" context="{'group_by': 'mailing_list_id'}"/>
@@ -187,7 +187,7 @@
                 <field name="step_name"/>
                 <filter string="Send Email Steps" name="filter_send_email" domain="[('action_type', '=', 'send_email')]"/>
                 <filter string="Executed Date" name="filter_executed_at" date="executed_at"/>
-                <group string="Group By">
+                <group>
                     <filter string="Action Group" name="group_action_group" context="{'group_by': 'action_group_id'}"/>
                     <filter string="Schedule" name="group_schedule" context="{'group_by': 'schedule_id'}"/>
                     <filter string="Step" name="group_step" context="{'group_by': 'step_name'}"/>
