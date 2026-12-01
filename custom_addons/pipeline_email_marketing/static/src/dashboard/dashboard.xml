@@ -49,7 +49,7 @@
                         <select class="form-select form-select-sm" t-att-value="this.state.filters.action_group_id" t-on-change="(ev) => this.onFilterInput('action_group_id', ev.target.value)">
                             <option value="" t-att-selected="this.state.filters.action_group_id === ''">All Action Groups</option>
                             <t t-foreach="this.state.options.action_groups" t-as="ag" t-key="ag.id">
-                                <option t-att-value="String(ag.id)" t-att-selected="this.state.filters.action_group_id === String(ag.id)"><t t-esc="ag.name"/></option>
+                                <option t-att-value="this.toStr(ag.id)" t-att-selected="this.state.filters.action_group_id === this.toStr(ag.id)"><t t-esc="ag.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -58,7 +58,7 @@
                         <select class="form-select form-select-sm" t-att-value="this.state.filters.schedule_id" t-on-change="(ev) => this.onFilterInput('schedule_id', ev.target.value)">
                             <option value="" t-att-selected="this.state.filters.schedule_id === ''">All Schedules</option>
                             <t t-foreach="this.state.options.schedules" t-as="s" t-key="s.id">
-                                <option t-att-value="String(s.id)" t-att-selected="this.state.filters.schedule_id === String(s.id)"><t t-esc="s.name"/></option>
+                                <option t-att-value="this.toStr(s.id)" t-att-selected="this.state.filters.schedule_id === this.toStr(s.id)"><t t-esc="s.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -67,7 +67,7 @@
                         <select class="form-select form-select-sm" t-att-value="this.state.filters.mailing_list_id" t-on-change="(ev) => this.onFilterInput('mailing_list_id', ev.target.value)">
                             <option value="" t-att-selected="this.state.filters.mailing_list_id === ''">All Lists</option>
                             <t t-foreach="this.state.options.mailing_lists" t-as="ml" t-key="ml.id">
-                                <option t-att-value="String(ml.id)" t-att-selected="this.state.filters.mailing_list_id === String(ml.id)"><t t-esc="ml.name"/></option>
+                                <option t-att-value="this.toStr(ml.id)" t-att-selected="this.state.filters.mailing_list_id === this.toStr(ml.id)"><t t-esc="ml.name"/></option>
                             </t>
                         </select>
                     </div>
@@ -363,7 +363,7 @@
                             </table>
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-2" t-if="this.state.campaignsPage.total > this.state.campaignsPage.limit">
-                            <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.campaignsPage.offset === 0" t-on-click="() => this.loadCampaignsPage(Math.max(0, this.state.campaignsPage.offset - this.state.campaignsPage.limit))">Prev</button>
+                            <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.campaignsPage.offset === 0" t-on-click="() => this.loadCampaignsPage(this.prevOffset(this.state.campaignsPage))">Prev</button>
                             <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.campaignsPage.offset + this.state.campaignsPage.limit >= this.state.campaignsPage.total" t-on-click="() => this.loadCampaignsPage(this.state.campaignsPage.offset + this.state.campaignsPage.limit)">Next</button>
                         </div>
                     </div>
@@ -450,9 +450,9 @@
                             </table>
                         </div>
                         <div class="d-flex justify-content-between align-items-center mt-2" t-if="this.state.recipientsPage.total > this.state.recipientsPage.limit">
-                            <small class="text-muted">Showing <t t-esc="this.state.recipientsPage.offset + 1"/>–<t t-esc="Math.min(this.state.recipientsPage.total, this.state.recipientsPage.offset + this.state.recipientsPage.limit)"/> of <t t-esc="this.state.recipientsPage.total"/></small>
+                            <small class="text-muted">Showing <t t-esc="this.state.recipientsPage.offset + 1"/>–<t t-esc="this.pageEnd(this.state.recipientsPage)"/> of <t t-esc="this.state.recipientsPage.total"/></small>
                             <div class="d-flex gap-2">
-                                <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.recipientsPage.offset === 0" t-on-click="() => this.loadRecipientsPage(Math.max(0, this.state.recipientsPage.offset - this.state.recipientsPage.limit))">Prev</button>
+                                <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.recipientsPage.offset === 0" t-on-click="() => this.loadRecipientsPage(this.prevOffset(this.state.recipientsPage))">Prev</button>
                                 <button class="btn btn-sm btn-outline-secondary" t-att-disabled="this.state.recipientsPage.offset + this.state.recipientsPage.limit >= this.state.recipientsPage.total" t-on-click="() => this.loadRecipientsPage(this.state.recipientsPage.offset + this.state.recipientsPage.limit)">Next</button>
                             </div>
                         </div>

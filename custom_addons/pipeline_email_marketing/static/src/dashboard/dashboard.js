@@ -319,6 +319,18 @@ export class DripReportingDashboard extends Component {
         }
     }
 
+    toStr(val) {
+        return val === false || val === null || val === undefined ? "" : String(val);
+    }
+
+    prevOffset(page) {
+        return Math.max(0, (page?.offset || 0) - (page?.limit || 25));
+    }
+
+    pageEnd(page) {
+        return Math.min(page?.total || 0, (page?.offset || 0) + (page?.limit || 25));
+    }
+
     formatDelta(val) {
         if (val === null || val === undefined) {
             return "—";
