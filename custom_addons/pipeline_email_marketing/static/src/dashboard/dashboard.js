@@ -35,6 +35,7 @@ export class DripReportingDashboard extends Component {
 
         this.state = makeReactive({
             loading: true,
+            error: "",
             activeTab: "overview",
             options: {
                 action_groups: [],
@@ -75,7 +76,11 @@ export class DripReportingDashboard extends Component {
                     }
                 }
             }
-            this.state.options = await this.orm.call("drip.reporting.dashboard", "get_filter_options", []);
+            try {
+                this.state.options = await this.orm.call("drip.reporting.dashboard", "get_filter_options", []);
+            } catch (err) {
+                this.state.error = err?.data?.message || err?.message || "Failed to load reporting filter options.";
+            }
             await this.loadOverview();
         };
 
@@ -121,15 +126,33 @@ export class DripReportingDashboard extends Component {
 
     async loadOverview() {
         this.state.loading = true;
+        this.state.error = "";
         try {
             const filters = this._cleanFilters();
             this.state.dashboard = await this.orm.call("drip.reporting.dashboard", "get_dashboard_data", [filters]);
+        } catch (err) {
+            this.state.error = err?.data?.message || err?.message || "Failed to load reporting metrics.";
         } finally {
             this.state.loading = false;
         }
         if (this.state.activeTab === "overview") {
             requestAnimationFrame(() => requestAnimationFrame(() => this.renderOverviewCharts()));
         }
+    }
+
+    async onFilterInput(key, value) {
+        this.state.filters[key] = value;
+        await this.onFilterChange();
+    }
+
+    async onCampaignSearchChange(value) {
+        this.state.campaignsPage.search = value;
+        await this.loadCampaignsPage(0);
+    }
+
+    async onRecipientSearchChange(value) {
+        this.state.recipientsPage.search = value;
+        await this.loadRecipientsPage(0);
     }
 
     async loadCampaignsPage(offset = 0) {
