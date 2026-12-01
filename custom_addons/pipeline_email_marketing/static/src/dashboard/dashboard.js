@@ -12,15 +12,23 @@ import { loadBundle, loadJS } from "@web/core/assets";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 
-const makeReactive =
-    typeof proxy === "function"
-        ? proxy
-        : (typeof useState === "function" ? useState : (obj) => obj);
+const makeReactive = (obj) => {
+    if (typeof proxy === "function") {
+        return proxy(obj) || obj;
+    }
+    if (typeof useState === "function") {
+        return useState(obj) || obj;
+    }
+    return obj;
+};
 
 export class DripReportingDashboard extends Component {
     static template = "pipeline_email_marketing.ReportingDashboard";
 
     setup() {
+        if (typeof super.setup === "function") {
+            super.setup(...arguments);
+        }
         this.orm = useService("orm");
         this.action = useService("action");
         this._charts = [];
