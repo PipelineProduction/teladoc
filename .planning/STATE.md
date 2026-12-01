@@ -32,5 +32,6 @@
 | 261130-mox | Fix missing email images and static asset rewrite for email templates | 2026-11-30 | 6c90393 | [261130-mox-fix-missing-email-images-and-static-asse](./quick/261130-mox-fix-missing-email-images-and-static-asse/) |
 | 261130-nr8 | Diagnose and reduce spam placement for dispatched emails | 2026-11-30 | 9cf6c11 | [261130-nr8-diagnose-and-reduce-spam-placement-for-d](./quick/261130-nr8-diagnose-and-reduce-spam-placement-for-d/) |
 | 261130-ovh | Fix template QWeb language matching and design-element Gmail layout | 2026-11-30 | 9d666ec | [261130-ovh-fix-template-qweb-rendering-and-html-lay](./quick/261130-ovh-fix-template-qweb-rendering-and-html-lay/) |
+| 261201-mz7 | Build Phase 1 native email marketing reporting dashboard, SQL views, and funnel analytics | 2026-12-01 | d796f5e | [261201-mz7-build-native-reporting-dashboard-sql-piv](./quick/261201-mz7-build-native-reporting-dashboard-sql-piv/) |
 
-Last activity: 2026-11-30 - Completed quick task 261130-ovh: Fixed blank contact language matching for QWeb t-if/t-elif templates and design-element Gmail table conversion
+Last activity: 2026-12-01 - Completed quick task 261201-mz7: Built Phase 1 Email Marketing Reporting (OWL dashboard, SQL pivot/graph/list reports, step funnel, CSV export) inside pipeline_email_marketing (v20.0.1.0.17)
