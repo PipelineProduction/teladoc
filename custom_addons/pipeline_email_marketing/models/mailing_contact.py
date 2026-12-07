@@ -49,11 +49,11 @@ class MailingContact(models.Model):
         "product_id",
         string="Products",
     )
-    x_studio_sub_client = fields.Char(string="Sub-Client")
+    x_studio_sub_client = fields.Char(string="Sub-Client", index=True)
     x_studio_aetna_id = fields.Char(string="Aetna ID")
     x_studio_launch_date = fields.Date(string="Launch Date")
     x_studio_member_id = fields.Char(string="Member ID", index=True)
-    x_studio_registration_date = fields.Date(string="Registration Date")
+    x_studio_registration_date = fields.Date(string="Registration Date", index=True)
     x_studio_sub_group = fields.Char(string="Sub group")
 
     # Member Program / Lifecycle Fields
@@ -63,6 +63,7 @@ class MailingContact(models.Model):
         [("Not selected", "Not selected"), ("Yes", "Yes"), ("No", "No")],
         string="App - UNIQUE Registered",
         default="Not selected",
+        index=True,
     )
     x_studio_client = fields.Selection([("Aetna", "Aetna"), ("AXA", "AXA")], string="Client")
     x_studio_do_you_have_children = fields.Selection(
@@ -183,7 +184,7 @@ class MailingContact(models.Model):
     x_studio_company = fields.Many2one("res.company", string="Company")
     x_studio_company_id = fields.Many2one("res.company", string="Company")
     x_drip_client_code = fields.Char(string="Organization / Client Code")
-    x_drip_country = fields.Char(string="Country")
+    x_drip_country = fields.Char(string="Country", index=True)
     x_drip_phone = fields.Char(string="Phone / Mobile")
 
     @api.model_create_multi

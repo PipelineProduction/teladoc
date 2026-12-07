@@ -3,6 +3,7 @@ import os
 import re
 import urllib.parse
 from odoo import fields, models, _
+from .action_group import REPORT_CATEGORY_SELECTION
 from .mailing_contact import normalize_aetna_language
 
 _logger = logging.getLogger(__name__)
@@ -402,6 +403,17 @@ class MailingMailing(models.Model):
         ondelete="set null",
     )
     drip_step_number = fields.Integer(string="Drip Step #", default=0)
+    drip_report_category = fields.Selection(
+        REPORT_CATEGORY_SELECTION,
+        string="Report Category",
+        index=True,
+        help="Determines which monthly vHealth report and section includes this mailing (Launch, Family Invite, Registered Seasonal, Non-Registered Seasonal, or Targeted Campaign).",
+    )
+    drip_audience_tag = fields.Char(
+        string="Audience / Region Tag",
+        index=True,
+        help="Optional audience or geographic tag (e.g. 'Hong Kong') for targeted campaign reporting.",
+    )
 
     def _get_recipients_domain(self):
         domain = super()._get_recipients_domain()

@@ -8,4 +8,16 @@
         <field name="state">code</field>
         <field name="code">action = records.action_fix_gmail_layout()</field>
     </record>
+
+    <record id="view_mailing_mailing_form_drip_reporting" model="ir.ui.view">
+        <field name="name">mailing.mailing.form.drip.reporting</field>
+        <field name="model">mailing.mailing</field>
+        <field name="inherit_id" ref="mass_mailing.view_mail_mass_mailing_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@string='Tracking']//field[@name='user_id']" position="after">
+                <field name="drip_report_category"/>
+                <field name="drip_audience_tag" placeholder="e.g. Hong Kong"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>

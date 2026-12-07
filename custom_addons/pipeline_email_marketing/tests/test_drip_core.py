@@ -671,3 +671,200 @@ class TestPipelineEmailMarketingCore(TransactionCase):
 
         funnel_model = self.env["drip.step.funnel.report"]
         self.assertGreaterEqual(funnel_model.search_count([]), 0)
+
+    def test_vhealth_monthly_reporting_bot_filter_attribution_and_xlsx(self):
+        """Verify robot-click burst exclusion, duplicate-click dedup, reconciliation, bounces, and Excel export."""
+        import io
+        import zipfile
+        from datetime import timedelta
+
+        Mailing = self.env["mailing.mailing"]
+        MailingList = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+        Trace = self.env["mailing.trace"]
+        Tracker = self.env["link.tracker"]
+        Click = self.env["link.tracker.click"]
+        RobotRule = self.env["drip.robot.click.rule"]
+        Report = self.env["drip.reporting.dashboard"]
+        Wizard = self.env["drip.monthly.report.wizard"]
+
+        RobotRule.create({
+            "name": "Exclude Sanctions Footer",
+            "rule_purpose": "non_cta_url",
+            "match_type": "url_contains",
+            "pattern": "treasury.gov",
+        })
+
+        mlist = MailingList.create({"name": "Sept HK & Global List"})
+        c_reg = Contact.create({
+            "name": "Alice HK",
+            "email": "alice.hk@example.com",
+            "x_studio_sub_client": "BARRICK GOLD CORPORATION",
+            "x_drip_country": "Hong Kong",
+            "x_studio_app_registered": "Yes",
+            "x_studio_app_unique_registered": "Yes",
+            "x_studio_registration_date": fields.Date.today(),
+            "list_ids": [(4, mlist.id)],
+        })
+        c_nonreg = Contact.create({
+            "name": "Bob NonReg",
+            "email": "bob.nonreg@example.com",
+            "x_studio_sub_client": "ARAMCO",
+            "x_drip_country": "Hong Kong",
+            "x_studio_app_registered": "No",
+            "x_studio_app_unique_registered": "No",
+            "list_ids": [(4, mlist.id)],
+        })
+        c_uncl = Contact.create({
+            "name": "Carol Uncl",
+            "email": "carol.uncl@example.com",
+            "x_drip_country": "Singapore",
+            "x_studio_app_registered": "Not Selected",
+            "list_ids": [(4, mlist.id)],
+        })
+
+        now = fields.Datetime.now()
+        m_launch = Mailing.create({
+            "subject": "Launch #1 - Welcome",
+            "drip_report_category": "launch",
+            "is_template": False,
+            "state": "done",
+            "sent_date": now - timedelta(days=2),
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "contact_list_ids": [(4, mlist.id)],
+        })
+        m_family = Mailing.create({
+            "subject": "You've been invited to join vHealth!",
+            "drip_report_category": "family_invite",
+            "is_template": False,
+            "state": "done",
+            "sent_date": now - timedelta(days=1),
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "contact_list_ids": [(4, mlist.id)],
+        })
+        m_hk = Mailing.create({
+            "subject": "Hong Kong Wellness Update",
+            "drip_report_category": "targeted",
+            "drip_audience_tag": "Hong Kong",
+            "is_template": False,
+            "state": "done",
+            "sent_date": now - timedelta(days=1),
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+            "contact_list_ids": [(4, mlist.id)],
+        })
+
+        t_reg = Trace.create({
+            "mass_mailing_id": m_launch.id,
+            "model": "mailing.contact",
+            "res_id": c_reg.id,
+            "email": c_reg.email,
+            "trace_status": "open",
+            "sent_datetime": now - timedelta(days=2),
+            "open_datetime": now - timedelta(days=1, hours=2),
+            "links_click_datetime": now - timedelta(days=1),
+        })
+        t_nonreg = Trace.create({
+            "mass_mailing_id": m_launch.id,
+            "model": "mailing.contact",
+            "res_id": c_nonreg.id,
+            "email": c_nonreg.email,
+            "trace_status": "open",
+            "sent_datetime": now - timedelta(days=2),
+            "open_datetime": now - timedelta(days=1),
+            "links_click_datetime": now - timedelta(days=1),
+        })
+        t_uncl_bot = Trace.create({
+            "mass_mailing_id": m_launch.id,
+            "model": "mailing.contact",
+            "res_id": c_uncl.id,
+            "email": c_uncl.email,
+            "trace_status": "open",
+            "sent_datetime": now - timedelta(days=2),
+            "open_datetime": now - timedelta(hours=5),
+            "links_click_datetime": now - timedelta(hours=5),
+        })
+        Trace.create({
+            "mass_mailing_id": m_hk.id,
+            "model": "mailing.contact",
+            "res_id": c_reg.id,
+            "email": c_reg.email,
+            "trace_status": "open",
+            "sent_datetime": now - timedelta(days=1),
+            "open_datetime": now - timedelta(hours=3),
+            "links_click_datetime": now - timedelta(hours=3),
+        })
+        Trace.create({
+            "mass_mailing_id": m_hk.id,
+            "model": "mailing.contact",
+            "res_id": c_nonreg.id,
+            "email": c_nonreg.email,
+            "trace_status": "bounce",
+            "sent_datetime": now - timedelta(days=1),
+            "failure_type": "mail_bounce",
+            "failure_reason": "550 5.1.1 User unknown",
+        })
+        Trace.create({
+            "mass_mailing_id": m_family.id,
+            "model": "mailing.contact",
+            "res_id": c_uncl.id,
+            "email": c_uncl.email,
+            "trace_status": "bounce",
+            "sent_datetime": now - timedelta(days=1),
+            "failure_type": "mail_bounce",
+            "failure_reason": "421 Mailbox temporarily full",
+        })
+
+        lt_cta = Tracker.create({"url": "https://vhealth.app.link/gotostore", "mass_mailing_id": m_launch.id})
+        lt_sanctions = Tracker.create({"url": "https://www.treasury.gov/resource-center/sanctions", "mass_mailing_id": m_launch.id})
+
+        # c_reg clicks CTA twice (1 hour apart -> human duplicate clicks, 1 unique clicker)
+        c1 = Click.create({"link_id": lt_cta.id, "mailing_trace_id": t_reg.id, "mass_mailing_id": m_launch.id})
+        c2 = Click.create({"link_id": lt_cta.id, "mailing_trace_id": t_reg.id, "mass_mailing_id": m_launch.id})
+        # c_nonreg clicks CTA once + sanctions footer once
+        c3 = Click.create({"link_id": lt_cta.id, "mailing_trace_id": t_nonreg.id, "mass_mailing_id": m_launch.id})
+        c4 = Click.create({"link_id": lt_sanctions.id, "mailing_trace_id": t_nonreg.id, "mass_mailing_id": m_launch.id})
+        # c_uncl triggers 2 clicks 1 second apart -> robot burst + bot-only open
+        c5 = Click.create({"link_id": lt_cta.id, "mailing_trace_id": t_uncl_bot.id, "mass_mailing_id": m_launch.id})
+        c6 = Click.create({"link_id": lt_sanctions.id, "mailing_trace_id": t_uncl_bot.id, "mass_mailing_id": m_launch.id})
+
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(days=1, hours=2)), c1.id))
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(days=1, hours=1)), c2.id))
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(days=1)), c3.id))
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(days=1) + timedelta(seconds=30)), c4.id))
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(hours=5)), c5.id))
+        self.env.cr.execute("UPDATE link_tracker_click SET create_date = %s WHERE id = %s", (fields.Datetime.to_string(now - timedelta(hours=5) + timedelta(seconds=1)), c6.id))
+
+        launch_data = Report.get_monthly_report_data("launch_emails", {"date_preset": "all_time", "exclude_robot_clicks": True, "exclude_non_cta": True})
+        kpis = launch_data["kpis"]
+        self.assertEqual(kpis["total_clicks"], 3)
+        self.assertEqual(kpis["unique_click_traces"], 2)
+        self.assertEqual(kpis["robot_clicks"], 2)
+        self.assertEqual(kpis["non_cta_clicks"], 1)
+        self.assertEqual(kpis["bot_only_opens"], 1)
+        self.assertEqual(kpis["clicked_registered"], 1)
+        self.assertEqual(kpis["clicked_non_registered"], 1)
+        self.assertEqual(kpis["clicked_unclassified"], 0)
+        self.assertEqual(kpis["clicked_registered"] + kpis["clicked_non_registered"] + kpis["clicked_unclassified"], kpis["unique_click_traces"])
+        self.assertEqual(kpis["soft_bounced"], 1)
+
+        # Report 2 filtered by Hong Kong targeted audience
+        hk_data = Report.get_monthly_report_data("campaigns", {"date_preset": "all_time", "country": "Hong Kong"})
+        self.assertEqual(hk_data["kpis"]["hard_bounced"], 1)
+        self.assertEqual(hk_data["kpis"]["soft_bounced"], 0)
+        self.assertTrue(any(r["sub_client"] == "BARRICK GOLD CORPORATION" for r in hk_data["sub_client_rows"]))
+
+        # Verify Excel (.xlsx) exports for both Report 1 and Report 2
+        for rtype in ("launch_emails", "campaigns"):
+            xlsx_res = Report.export_monthly_xlsx(rtype, {"date_preset": "all_time"})
+            self.assertTrue(xlsx_res["filename"].endswith(".xlsx"))
+            raw = base64.b64decode(xlsx_res["content_b64"])
+            with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+                wb_xml = zf.read("xl/workbook.xml").decode("utf-8")
+                self.assertIn("Result", wb_xml)
+                self.assertIn("ClicksOUTPUT", wb_xml)
+                self.assertIn("RobotClicksExcluded", wb_xml)
+
+        wiz = Wizard.create({"report_type": "campaigns", "period_mode": "all_time", "country": "Hong Kong"})
+        act = wiz.action_generate_xlsx()
+        self.assertEqual(act["type"], "ir.actions.act_url")
+        self.assertIn("/web/content/", act["url"])

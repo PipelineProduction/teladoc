@@ -45,11 +45,17 @@ export class DripReportingDashboard extends Component {
                 responsibles: [],
                 cohorts: [],
                 languages: ["English", "Spanish"],
+                countries: [],
+                sub_clients: [],
+                months: [],
+                report_scopes: [],
             },
             filters: {
                 date_preset: "last_30_days",
+                report_month: "",
                 date_from: "",
                 date_to: "",
+                report_scope: "all",
                 action_group_id: "",
                 schedule_id: "",
                 mailing_list_id: "",
@@ -57,7 +63,13 @@ export class DripReportingDashboard extends Component {
                 responsible_id: "",
                 cohort_group: "",
                 language: "",
+                country: "",
+                sub_client: "",
                 trace_status: "",
+                exclude_robot_clicks: true,
+                exclude_non_cta: true,
+                robot_window_seconds: 3,
+                attribution_days: 7,
             },
             dashboard: null,
             campaignsPage: { rows: [], total: 0, offset: 0, limit: 25, search: "" },
@@ -193,8 +205,10 @@ export class DripReportingDashboard extends Component {
     async resetFilters() {
         Object.assign(this.state.filters, {
             date_preset: "last_30_days",
+            report_month: "",
             date_from: "",
             date_to: "",
+            report_scope: "all",
             action_group_id: "",
             schedule_id: "",
             mailing_list_id: "",
@@ -202,7 +216,13 @@ export class DripReportingDashboard extends Component {
             responsible_id: "",
             cohort_group: "",
             language: "",
+            country: "",
+            sub_client: "",
             trace_status: "",
+            exclude_robot_clicks: true,
+            exclude_non_cta: true,
+            robot_window_seconds: 3,
+            attribution_days: 7,
         });
         await this.onFilterChange();
     }
@@ -363,6 +383,23 @@ export class DripReportingDashboard extends Component {
         this.action.doAction(xmlid);
     }
 
+    _triggerBase64Download(contentB64, filename, mimeType) {
+        const binStr = atob(contentB64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) {
+            bytes[i] = binStr.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
     async downloadCsv(section) {
         const search = section === "recipients"
             ? (this.state.recipientsPage.search || "")
@@ -372,20 +409,25 @@ export class DripReportingDashboard extends Component {
             section,
             search,
         ]);
-        const binStr = atob(res.content_b64);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) {
-            bytes[i] = binStr.charCodeAt(i);
+        this._triggerBase64Download(res.content_b64, res.filename, "text/csv;charset=utf-8;");
+    }
+
+    async downloadMonthlyXlsx(reportType) {
+        const filters = this._cleanFilters();
+        if (reportType === "launch_emails" && (!filters.report_scope || filters.report_scope === "all" || filters.report_scope === "campaigns_report")) {
+            filters.report_scope = "launch_report";
+        } else if (reportType === "campaigns" && (!filters.report_scope || filters.report_scope === "all" || filters.report_scope === "launch_report")) {
+            filters.report_scope = "campaigns_report";
         }
-        const blob = new Blob([bytes], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = res.filename;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+        const res = await this.orm.call("drip.reporting.dashboard", "export_monthly_xlsx", [
+            reportType,
+            filters,
+        ]);
+        this._triggerBase64Download(
+            res.content_b64,
+            res.filename,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
     }
 }
 

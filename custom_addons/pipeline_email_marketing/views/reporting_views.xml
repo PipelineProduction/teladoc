@@ -22,8 +22,14 @@
                 <field name="sent_count" type="measure"/>
                 <field name="opened_count" type="measure"/>
                 <field name="clicked_count" type="measure"/>
+                <field name="human_click_count" type="measure"/>
+                <field name="robot_click_count" type="measure"/>
+                <field name="clicked_registered_count" type="measure"/>
+                <field name="clicked_non_registered_count" type="measure"/>
                 <field name="replied_count" type="measure"/>
                 <field name="bounced_count" type="measure"/>
+                <field name="hard_bounced_count" type="measure"/>
+                <field name="soft_bounced_count" type="measure"/>
                 <field name="error_count" type="measure"/>
             </pivot>
         </field>
@@ -48,19 +54,27 @@
             <list string="Delivery &amp; Engagement Traces" create="false" edit="false" delete="false">
                 <field name="event_date"/>
                 <field name="mailing_id"/>
+                <field name="report_category" optional="show"/>
+                <field name="audience_tag" optional="hide"/>
                 <field name="action_group_id" optional="show"/>
                 <field name="step_number" optional="show"/>
                 <field name="mailing_list_id" optional="show"/>
                 <field name="email"/>
+                <field name="sub_client" optional="show"/>
+                <field name="country" optional="hide"/>
                 <field name="cohort_group" optional="show"/>
                 <field name="language" optional="hide"/>
-                <field name="is_registered" optional="show"/>
+                <field name="registration_status" optional="show"/>
+                <field name="is_registered" optional="hide"/>
                 <field name="trace_status" widget="badge"
                        decoration-success="trace_status in ('open', 'reply')"
                        decoration-info="trace_status == 'sent'"
                        decoration-warning="trace_status == 'outgoing'"
                        decoration-danger="trace_status in ('bounce', 'error', 'cancel')"/>
-                <field name="failure_type" optional="show"/>
+                <field name="bounce_type" optional="show"/>
+                <field name="failure_type" optional="hide"/>
+                <field name="human_click_count" optional="show"/>
+                <field name="robot_click_count" optional="show"/>
                 <field name="sent_datetime" optional="hide"/>
                 <field name="open_datetime" optional="hide"/>
                 <field name="links_click_datetime" optional="hide"/>
@@ -78,8 +92,12 @@
                 <field name="email"/>
                 <field name="subject"/>
                 <field name="mailing_id"/>
+                <field name="report_category"/>
+                <field name="audience_tag"/>
                 <field name="action_group_id"/>
                 <field name="mailing_list_id"/>
+                <field name="sub_client"/>
+                <field name="country"/>
                 <field name="cohort_group"/>
                 <filter string="Sent" name="filter_sent" domain="[('sent_count', '&gt;', 0)]"/>
                 <filter string="Opened" name="filter_opened" domain="[('opened_count', '&gt;', 0)]"/>
@@ -95,6 +113,10 @@
                 <filter string="Event Date" name="filter_event_date" date="event_date"/>
                 <group>
                     <filter string="Mailing" name="group_mailing" context="{'group_by': 'mailing_id'}"/>
+                    <filter string="Report Category" name="group_category" context="{'group_by': 'report_category'}"/>
+                    <filter string="Sub-Client" name="group_sub_client" context="{'group_by': 'sub_client'}"/>
+                    <filter string="Country" name="group_country" context="{'group_by': 'country'}"/>
+                    <filter string="Registration Status" name="group_reg_status" context="{'group_by': 'registration_status'}"/>
                     <filter string="Action Group" name="group_action_group" context="{'group_by': 'action_group_id'}"/>
                     <filter string="Mailing List" name="group_mailing_list" context="{'group_by': 'mailing_list_id'}"/>
                     <filter string="Cohort" name="group_cohort" context="{'group_by': 'cohort_group'}"/>
@@ -228,5 +250,83 @@
                 Tracked link clicks from Email Marketing mailings appear automatically here.
             </p>
         </field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 5. Monthly Excel Report Wizard                                   -->
+    <!-- ================================================================ -->
+    <record id="view_drip_monthly_report_wizard_form" model="ir.ui.view">
+        <field name="name">drip.monthly.report.wizard.form</field>
+        <field name="model">drip.monthly.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Generate Monthly vHealth Excel Report">
+                <group>
+                    <group string="Report Selection">
+                        <field name="report_type"/>
+                        <field name="period_mode"/>
+                        <field name="report_month" invisible="period_mode != 'month'" placeholder="YYYY-MM"/>
+                        <field name="date_from" invisible="period_mode != 'custom'"/>
+                        <field name="date_to" invisible="period_mode != 'custom'"/>
+                        <field name="report_scope"/>
+                    </group>
+                    <group string="Audience &amp; Campaign Filters">
+                        <field name="mailing_list_id"/>
+                        <field name="action_group_id"/>
+                        <field name="country"/>
+                        <field name="sub_client"/>
+                        <field name="audience_tag"/>
+                    </group>
+                </group>
+                <group string="Specific Mailings (Optional Override)">
+                    <field name="mailing_ids" widget="many2many_tags" nolabel="1"/>
+                </group>
+                <group string="Robot Click &amp; Attribution Controls">
+                    <group>
+                        <field name="exclude_robot_clicks"/>
+                        <field name="robot_window_seconds" invisible="not exclude_robot_clicks"/>
+                    </group>
+                    <group>
+                        <field name="exclude_non_cta"/>
+                        <field name="attribution_days"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_generate_xlsx" type="object" string="Download Excel (.xlsx)" class="btn-primary"/>
+                    <button string="Cancel" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_monthly_report_wizard" model="ir.actions.act_window">
+        <field name="name">Generate Monthly Excel Report</field>
+        <field name="res_model">drip.monthly.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 6. Robot Click & Link Exclusion Rules                            -->
+    <!-- ================================================================ -->
+    <record id="view_drip_robot_click_rule_list" model="ir.ui.view">
+        <field name="name">drip.robot.click.rule.list</field>
+        <field name="model">drip.robot.click.rule</field>
+        <field name="arch" type="xml">
+            <list string="Robot Click &amp; Link Exclusion Rules" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="rule_purpose"/>
+                <field name="match_type"/>
+                <field name="pattern"/>
+                <field name="notes"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_drip_robot_click_rule" model="ir.actions.act_window">
+        <field name="name">Robot Click &amp; Link Rules</field>
+        <field name="res_model">drip.robot.click.rule</field>
+        <field name="view_mode">list,form</field>
     </record>
 </odoo>

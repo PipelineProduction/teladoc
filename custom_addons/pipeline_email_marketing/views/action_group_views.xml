@@ -8,6 +8,8 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="code" optional="show"/>
+                <field name="report_category" optional="show"/>
+                <field name="audience_tag" optional="hide"/>
                 <field name="exclude_registered"/>
                 <field name="step_count"/>
                 <field name="schedule_count"/>
@@ -35,6 +37,8 @@
                     <group>
                         <group string="Settings">
                             <field name="code"/>
+                            <field name="report_category"/>
+                            <field name="audience_tag" placeholder="e.g. Hong Kong, Global"/>
                             <field name="sequence"/>
                             <field name="active"/>
                             <field name="default_email_from" placeholder="Member Support &lt;info@yourdomain.com&gt;"/>

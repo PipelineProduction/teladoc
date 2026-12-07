@@ -180,6 +180,8 @@ class DripEligibilityImport(models.Model):
                         eff_date = _as_date(_get(row, "x_drip_member_effective_date", "effective_date", "effective date", "x_studio_member_effective_date", "member effective date"))
                         launch_date = _as_date(_get(row, "x_drip_launch_date", "launch_date", "launch date", "x_studio_launch_date"))
                         country = _get(row, "x_drip_country", "country")
+                        sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
+                        sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
                         product_raw = _get(row, "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         is_unsub = _get(row, "isunsub", "unsubscribed", "opt_out").lower() in ("1", "true", "yes")
 
@@ -204,6 +206,8 @@ class DripEligibilityImport(models.Model):
                             "x_studio_cohort_group": cohort or False,
                             "x_studio_launch_date": launch_date,
                             "x_drip_country": country,
+                            "x_studio_sub_client": sub_client,
+                            "x_studio_sub_group": sub_group,
                             "x_studio_vhealth_contact": True,
                             "x_studio_aetna_member_status": "Eligible",
                         }
@@ -351,6 +355,8 @@ class DripRegistrationImport(models.Model):
                         reg_date = _as_date(reg_date_str)
                         phone = _get(row, "client prefix & phone", "phone", "mobile", "x_drip_phone")
                         country = _get(row, "client country", "country", "x_drip_country")
+                        sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
+                        sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
 
                         vals = {
                             "name": name,
@@ -364,6 +370,8 @@ class DripRegistrationImport(models.Model):
                             "x_studio_registration_date": reg_date,
                             "x_drip_phone": phone,
                             "x_drip_country": country,
+                            "x_studio_sub_client": sub_client,
+                            "x_studio_sub_group": sub_group,
                             "x_studio_location_us_or_canada": country.strip().lower() in ("us", "usa", "united states", "canada") if country else False,
                             "x_studio_vhealth_contact": True,
                             "x_studio_app_registered": "Yes",

@@ -9,6 +9,15 @@ STEP_ACTION_TYPES = [
     ("remove_from_list", "Remove from Mailing List"),
 ]
 
+REPORT_CATEGORY_SELECTION = [
+    ("launch", "Launch Email"),
+    ("family_invite", "Family Invite Email"),
+    ("seasonal_registered", "Registered Seasonal Campaign"),
+    ("seasonal_non_registered", "Non-Registered Seasonal Campaign"),
+    ("targeted", "Targeted / Regional Campaign"),
+    ("other", "Other"),
+]
+
 
 class DripActionGroup(models.Model):
     _name = "drip.action.group"
@@ -20,6 +29,17 @@ class DripActionGroup(models.Model):
     code = fields.Char(string="Technical Code", index=True, copy=False)
     sequence = fields.Integer(string="Sequence", default=10)
     active = fields.Boolean(string="Active", default=True, tracking=True)
+    report_category = fields.Selection(
+        REPORT_CATEGORY_SELECTION,
+        string="Report Category",
+        default="other",
+        tracking=True,
+        help="Classifies mailings created by this Action Group into monthly Launch, Family Invite, Seasonal, or Targeted reports.",
+    )
+    audience_tag = fields.Char(
+        string="Audience / Region Tag",
+        help="Optional segment label (e.g. 'Hong Kong', 'Global') inherited by generated mailings for targeted reporting.",
+    )
     description = fields.Text(string="Description")
     exclude_registered = fields.Boolean(
         string="Apply Exclusion Filter",

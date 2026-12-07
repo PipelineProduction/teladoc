@@ -59,6 +59,12 @@
               action="action_drip_reporting_dashboard"
               sequence="10"/>
 
+    <menuitem id="menu_drip_monthly_report_wizard"
+              name="Generate Monthly Excel Report"
+              parent="menu_drip_reporting_category"
+              action="action_drip_monthly_report_wizard"
+              sequence="15"/>
+
     <menuitem id="menu_drip_trace_report"
               name="Delivery &amp; Engagement Analysis"
               parent="menu_drip_reporting_category"
@@ -76,6 +82,12 @@
               parent="menu_drip_reporting_category"
               action="action_drip_link_tracker_report"
               sequence="40"/>
+
+    <menuitem id="menu_drip_robot_click_rule"
+              name="Robot Click &amp; Link Rules"
+              parent="menu_drip_reporting_category"
+              action="action_drip_robot_click_rule"
+              sequence="50"/>
 
     <menuitem id="menu_drip_config_category"
               name="Configuration"

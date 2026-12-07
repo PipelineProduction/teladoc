@@ -7,5 +7,7 @@ from . import action_group
 from . import action_group_schedule
 from . import mailing
 from . import mailing_list
+from . import reporting_robot_rule
 from . import reporting_trace_sql
 from . import reporting_dashboard
+from . import reporting_excel

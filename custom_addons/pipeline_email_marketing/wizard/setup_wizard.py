@@ -218,6 +218,7 @@ class DripSetupWizard(models.TransientModel):
             ag = ActionGroup.create({
                 "name": self.action_group_name,
                 "code": "onboarding_launch",
+                "report_category": "launch",
                 "exclude_registered": True,
                 "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes')]",
                 "description": _("Multi-step launch drip sequence excluding registered contacts."),

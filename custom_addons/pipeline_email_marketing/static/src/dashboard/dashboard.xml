@@ -11,11 +11,20 @@
                     </small>
                 </div>
                 <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-primary btn-sm" t-on-click="() => this.downloadMonthlyXlsx('launch_emails')">
+                        Launch Report (.xlsx)
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm" t-on-click="() => this.downloadMonthlyXlsx('campaigns')">
+                        Campaigns Report (.xlsx)
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_monthly_report_wizard')">
+                        Report Wizard
+                    </button>
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_trace_report')">
-                        Pivot &amp; Graph Analysis
+                        Pivot &amp; Graph
                     </button>
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.downloadCsv(this.state.activeTab === 'recipients' ? 'recipients' : (this.state.activeTab === 'funnel' ? 'funnel' : 'campaigns'))">
-                        Export CSV (Excel)
+                        Export CSV
                     </button>
                     <button class="btn btn-primary btn-sm" t-on-click="() => this.onFilterChange()">
                         Refresh
@@ -29,11 +38,21 @@
                     <div class="col-6 col-md-2">
                         <label class="form-label form-label-sm mb-1 text-muted">Period</label>
                         <select class="form-select form-select-sm" t-att-value="this.state.filters.date_preset" t-on-change="(ev) => this.onFilterInput('date_preset', ev.target.value)">
+                            <option value="month" t-att-selected="this.state.filters.date_preset === 'month'">Month (YYYY-MM)</option>
                             <option value="last_7_days" t-att-selected="this.state.filters.date_preset === 'last_7_days'">Last 7 Days</option>
                             <option value="last_30_days" t-att-selected="this.state.filters.date_preset === 'last_30_days'">Last 30 Days</option>
                             <option value="last_12_months" t-att-selected="this.state.filters.date_preset === 'last_12_months'">Last 12 Months</option>
                             <option value="all_time" t-att-selected="this.state.filters.date_preset === 'all_time'">All Time</option>
                             <option value="custom" t-att-selected="this.state.filters.date_preset === 'custom'">Custom Range</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2" t-if="this.state.filters.date_preset === 'month'">
+                        <label class="form-label form-label-sm mb-1 text-muted">Month</label>
+                        <select class="form-select form-select-sm" t-att-value="this.state.filters.report_month" t-on-change="(ev) => this.onFilterInput('report_month', ev.target.value)">
+                            <option value="" t-att-selected="this.state.filters.report_month === ''">Current Month</option>
+                            <t t-foreach="this.state.options.months || []" t-as="ym" t-key="ym">
+                                <option t-att-value="ym" t-att-selected="this.state.filters.report_month === ym"><t t-esc="ym"/></option>
+                            </t>
                         </select>
                     </div>
                     <div class="col-6 col-md-2" t-if="this.state.filters.date_preset === 'custom'">
@@ -43,6 +62,14 @@
                     <div class="col-6 col-md-2" t-if="this.state.filters.date_preset === 'custom'">
                         <label class="form-label form-label-sm mb-1 text-muted">To</label>
                         <input type="date" class="form-control form-control-sm" t-att-value="this.state.filters.date_to" t-on-change="(ev) => this.onFilterInput('date_to', ev.target.value)"/>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Report Scope</label>
+                        <select class="form-select form-select-sm" t-att-value="this.state.filters.report_scope" t-on-change="(ev) => this.onFilterInput('report_scope', ev.target.value)">
+                            <t t-foreach="this.state.options.report_scopes || []" t-as="rs" t-key="rs.value">
+                                <option t-att-value="rs.value" t-att-selected="this.state.filters.report_scope === rs.value"><t t-esc="rs.label"/></option>
+                            </t>
+                        </select>
                     </div>
                     <div class="col-6 col-md-2">
                         <label class="form-label form-label-sm mb-1 text-muted">Action Group</label>
@@ -90,6 +117,25 @@
                         </select>
                     </div>
                     <div class="col-6 col-md-1">
+                        <label class="form-label form-label-sm mb-1 text-muted">Country</label>
+                        <select class="form-select form-select-sm" t-att-value="this.state.filters.country" t-on-change="(ev) => this.onFilterInput('country', ev.target.value)">
+                            <option value="" t-att-selected="this.state.filters.country === ''">All</option>
+                            <t t-foreach="this.state.options.countries || []" t-as="cty" t-key="cty">
+                                <option t-att-value="cty" t-att-selected="this.state.filters.country === cty"><t t-esc="cty"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="form-label form-label-sm mb-1 text-muted">Sub-Client</label>
+                        <select class="form-select form-select-sm" t-att-value="this.state.filters.sub_client" t-on-change="(ev) => this.onFilterInput('sub_client', ev.target.value)">
+                            <option value="" t-att-selected="this.state.filters.sub_client === ''">All Sub-Clients</option>
+                            <option value="Unclassified" t-att-selected="this.state.filters.sub_client === 'Unclassified'">Unclassified / Blank</option>
+                            <t t-foreach="this.state.options.sub_clients || []" t-as="sc" t-key="sc">
+                                <option t-att-value="sc" t-att-selected="this.state.filters.sub_client === sc"><t t-esc="sc"/></option>
+                            </t>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-1">
                         <label class="form-label form-label-sm mb-1 text-muted">Status</label>
                         <select class="form-select form-select-sm" t-att-value="this.state.filters.trace_status" t-on-change="(ev) => this.onFilterInput('trace_status', ev.target.value)">
                             <option value="" t-att-selected="this.state.filters.trace_status === ''">All</option>
@@ -100,6 +146,12 @@
                             <option value="error" t-att-selected="this.state.filters.trace_status === 'error'">Failed</option>
                             <option value="cancel" t-att-selected="this.state.filters.trace_status === 'cancel'">Cancelled</option>
                         </select>
+                    </div>
+                    <div class="col-auto d-flex align-items-center pt-3">
+                        <div class="form-check form-check-sm mb-0">
+                            <input class="form-check-input" type="checkbox" id="dripExcludeRobots" t-att-checked="this.state.filters.exclude_robot_clicks" t-on-change="(ev) => this.onFilterInput('exclude_robot_clicks', ev.target.checked)"/>
+                            <label class="form-check-label small text-muted" for="dripExcludeRobots">Filter Robots (±3s)</label>
+                        </div>
                     </div>
                     <div class="col-auto">
                         <button class="btn btn-link btn-sm text-decoration-none px-1" t-on-click="() => this.resetFilters()">Reset</button>
@@ -160,23 +212,23 @@
                         </div>
                         <div class="col-6 col-md-3 col-xl-2">
                             <div class="card o_drip_kpi_card h-100 p-3">
-                                <div class="text-muted small">Clicked (CTR / CTOR)</div>
+                                <div class="text-muted small">Unique Clickers (CTR / CTOR)</div>
                                 <div class="fs-3 fw-bold text-success"><t t-esc="this.state.dashboard.kpis.clicked"/> <span class="fs-6 text-muted">(<t t-esc="this.state.dashboard.kpis.ctr"/>%)</span></div>
-                                <small class="text-muted">CTOR: <t t-esc="this.state.dashboard.kpis.ctor"/>% | Eng: <t t-esc="this.state.dashboard.kpis.engagement_rate"/>%</small>
+                                <small class="text-muted">Total Human Clicks: <t t-esc="this.state.dashboard.kpis.total_clicks"/> | CTOR: <t t-esc="this.state.dashboard.kpis.ctor"/>% | Bots excl: <t t-esc="this.state.dashboard.kpis.robot_clicks"/></small>
                             </div>
                         </div>
                         <div class="col-6 col-md-3 col-xl-2">
                             <div class="card o_drip_kpi_card h-100 p-3">
-                                <div class="text-muted small">Bounced &amp; Unsub</div>
+                                <div class="text-muted small">Bounced (Hard/Soft) &amp; Unsub</div>
                                 <div class="fs-3 fw-bold text-danger"><t t-esc="this.state.dashboard.kpis.bounced"/> / <t t-esc="this.state.dashboard.kpis.unsubscribed"/></div>
-                                <small class="text-muted">Bounce: <t t-esc="this.state.dashboard.kpis.bounce_rate"/>% | Unsub: <t t-esc="this.state.dashboard.kpis.unsubscribe_rate"/>%</small>
+                                <small class="text-muted">Hard: <t t-esc="this.state.dashboard.kpis.hard_bounced"/> | Soft: <t t-esc="this.state.dashboard.kpis.soft_bounced"/> | Unsub: <t t-esc="this.state.dashboard.kpis.unsubscribe_rate"/>%</small>
                             </div>
                         </div>
                         <div class="col-6 col-md-3 col-xl-2">
                             <div class="card o_drip_kpi_card h-100 p-3">
-                                <div class="text-muted small">App Registrations</div>
-                                <div class="fs-3 fw-bold text-warning"><t t-esc="this.state.dashboard.kpis.registered_contacts"/> <span class="fs-6 text-muted">(<t t-esc="this.state.dashboard.kpis.conversion_rate"/>%)</span></div>
-                                <small class="text-muted">New subs: <t t-esc="this.state.dashboard.kpis.new_subscribers"/></small>
+                                <div class="text-muted small">Click Registration Split</div>
+                                <div class="fs-4 fw-bold text-warning"><t t-esc="this.state.dashboard.kpis.clicked_registered"/> Reg / <t t-esc="this.state.dashboard.kpis.clicked_non_registered"/> Non</div>
+                                <small class="text-muted">Unclassified: <t t-esc="this.state.dashboard.kpis.clicked_unclassified"/> | 0–7d Reg: <t t-esc="this.state.dashboard.kpis.clicked_reg_in_window"/></small>
                             </div>
                         </div>
                     </div>
@@ -221,32 +273,34 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th>Sent Date</th>
+                                        <th>Category</th>
                                         <th>Subject</th>
                                         <th>Action Group</th>
-                                        <th class="text-end">Sent</th>
-                                        <th class="text-end">Received (%)</th>
+                                        <th class="text-end">Delivered</th>
                                         <th class="text-end">Opened (%)</th>
-                                        <th class="text-end">Clicks (%)</th>
-                                        <th class="text-end">Replied (%)</th>
-                                        <th class="text-end">Bounced (%)</th>
+                                        <th class="text-end">Unique Clicks (%)</th>
+                                        <th class="text-end">CTOR %</th>
+                                        <th class="text-end">Reg / Non / Uncl</th>
+                                        <th class="text-end">Bounced (H/S)</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <t t-foreach="this.state.dashboard.tables.recent_campaigns" t-as="row" t-key="row.id">
                                         <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
                                             <td><t t-esc="row.sent_date"/></td>
+                                            <td><span class="badge text-bg-light"><t t-esc="row.report_category"/></span></td>
                                             <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
-                                            <td class="text-end"><t t-esc="row.total"/></td>
-                                            <td class="text-end"><t t-esc="row.received_pct"/>%</td>
-                                            <td class="text-end"><t t-esc="row.opened_pct"/>%</td>
-                                            <td class="text-end"><t t-esc="row.clicks_pct"/>%</td>
-                                            <td class="text-end"><t t-esc="row.replied_pct"/>%</td>
-                                            <td class="text-end"><t t-esc="row.bounced_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.delivered"/></td>
+                                            <td class="text-end"><t t-esc="row.opened"/> (<t t-esc="row.opened_pct"/>%)</td>
+                                            <td class="text-end"><t t-esc="row.clicked"/> (<t t-esc="row.clicks_pct"/>%)</td>
+                                            <td class="text-end"><t t-esc="row.ctor"/>%</td>
+                                            <td class="text-end"><t t-esc="row.clicked_registered"/> / <t t-esc="row.clicked_non_registered"/> / <t t-esc="row.clicked_unclassified"/></td>
+                                            <td class="text-end"><t t-esc="row.bounced"/> (<t t-esc="row.hard_bounced"/>/<t t-esc="row.soft_bounced"/>)</td>
                                         </tr>
                                     </t>
                                     <tr t-if="!this.state.dashboard.tables.recent_campaigns.length">
-                                        <td colspan="9" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
+                                        <td colspan="10" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -322,6 +376,59 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Sub-Client Click Engagement & Eligibility Reconciliation -->
+                    <div class="row g-3 mt-3">
+                        <div class="col-12 col-lg-7">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Sub-Client Click Engagement Breakdown</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Sub-Client</th>
+                                                <th class="text-end">Delivered</th>
+                                                <th class="text-end">Opened</th>
+                                                <th class="text-end">Unique Clicks</th>
+                                                <th class="text-end">Human Clicks</th>
+                                                <th class="text-end">Reg / Non / Uncl</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <t t-foreach="this.state.dashboard.tables.by_sub_client || []" t-as="sc" t-key="sc.sub_client">
+                                                <tr>
+                                                    <td><t t-esc="sc.sub_client"/></td>
+                                                    <td class="text-end"><t t-esc="sc.delivered"/></td>
+                                                    <td class="text-end"><t t-esc="sc.opened"/></td>
+                                                    <td class="text-end fw-bold"><t t-esc="sc.clicked"/></td>
+                                                    <td class="text-end"><t t-esc="sc.total_clicks"/></td>
+                                                    <td class="text-end"><t t-esc="sc.clicked_registered"/> / <t t-esc="sc.clicked_non_registered"/> / <t t-esc="sc.clicked_unclassified"/></td>
+                                                </tr>
+                                            </t>
+                                            <tr t-if="!(this.state.dashboard.tables.by_sub_client || []).length">
+                                                <td colspan="6" class="text-center text-muted py-3">No sub-client breakdown data.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-5" t-if="this.state.dashboard.eligibility_reconciliation">
+                            <div class="card p-3 h-100">
+                                <h6 class="fw-bold mb-2">Audience Eligibility &amp; Marketable Reconciliation</h6>
+                                <table class="table table-sm mb-0">
+                                    <tbody>
+                                        <tr><td>Eligible Program Contacts</td><td class="text-end fw-bold"><t t-esc="this.state.dashboard.eligibility_reconciliation.eligible_contacts"/></td></tr>
+                                        <tr><td>Marketable Unique Members</td><td class="text-end fw-bold text-success"><t t-esc="this.state.dashboard.eligibility_reconciliation.marketable_members"/> (<t t-esc="this.state.dashboard.eligibility_reconciliation.marketable_pct"/>%)</td></tr>
+                                        <tr><td>Non-Marketable / Duplicate / No Email</td><td class="text-end"><t t-esc="this.state.dashboard.eligibility_reconciliation.non_marketable_or_duplicate"/> (<t t-esc="this.state.dashboard.eligibility_reconciliation.non_marketable_pct"/>%)</td></tr>
+                                        <tr><td>Unique Emails Traced in Period</td><td class="text-end fw-semibold"><t t-esc="this.state.dashboard.eligibility_reconciliation.unique_traced_emails"/></td></tr>
+                                        <tr><td>Unengaged / Not Targeted in Period</td><td class="text-end"><t t-esc="this.state.dashboard.eligibility_reconciliation.unengaged_or_not_targeted"/></td></tr>
+                                        <tr><td>Registered Outside Eligibility Base</td><td class="text-end text-warning fw-semibold"><t t-esc="this.state.dashboard.eligibility_reconciliation.registered_outside_eligibility_base"/></td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </t>
 
                 <!-- TAB 2: CAMPAIGNS -->
@@ -337,26 +444,29 @@
                             <table class="table table-sm table-hover align-middle">
                                 <thead class="table-light">
                                     <tr>
-                                        <th>Sent Date</th><th>Subject</th><th>Action Group</th><th>Step</th><th>List</th>
-                                        <th class="text-end">Total</th><th class="text-end">Delivered</th><th class="text-end">Opened</th>
-                                        <th class="text-end">Clicked</th><th class="text-end">Bounced</th><th class="text-end">Open %</th><th class="text-end">Click %</th>
+                                        <th>Sent Date</th><th>Category</th><th>Subject</th><th>Action Group</th><th>List</th>
+                                        <th class="text-end">Delivered</th><th class="text-end">Opened</th>
+                                        <th class="text-end">Unique Clicks</th><th class="text-end">Human Clicks</th><th class="text-end">Bots</th>
+                                        <th class="text-end">Reg / Non / Uncl</th><th class="text-end">Bounced (H/S)</th><th class="text-end">Open %</th><th class="text-end">CTOR %</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <t t-foreach="this.state.campaignsPage.rows" t-as="row" t-key="row.id">
                                         <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
                                             <td><t t-esc="row.sent_date"/></td>
+                                            <td><span class="badge text-bg-light"><t t-esc="row.report_category"/></span></td>
                                             <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
-                                            <td><t t-esc="row.step_number || '-'"/></td>
                                             <td><t t-esc="row.mailing_list_name || '-'"/></td>
-                                            <td class="text-end"><t t-esc="row.total"/></td>
                                             <td class="text-end"><t t-esc="row.delivered"/></td>
                                             <td class="text-end"><t t-esc="row.opened"/></td>
                                             <td class="text-end"><t t-esc="row.clicked"/></td>
-                                            <td class="text-end"><t t-esc="row.bounced"/></td>
+                                            <td class="text-end"><t t-esc="row.total_clicks"/></td>
+                                            <td class="text-end text-muted"><t t-esc="row.robot_clicks"/></td>
+                                            <td class="text-end"><t t-esc="row.clicked_registered"/> / <t t-esc="row.clicked_non_registered"/> / <t t-esc="row.clicked_unclassified"/></td>
+                                            <td class="text-end"><t t-esc="row.bounced"/> (<t t-esc="row.hard_bounced"/>/<t t-esc="row.soft_bounced"/>)</td>
                                             <td class="text-end"><t t-esc="row.opened_pct"/>%</td>
-                                            <td class="text-end"><t t-esc="row.clicks_pct"/>%</td>
+                                            <td class="text-end"><t t-esc="row.ctor"/>%</td>
                                         </tr>
                                     </t>
                                 </tbody>
@@ -424,8 +534,8 @@
                             <table class="table table-sm table-hover align-middle">
                                 <thead class="table-light">
                                     <tr>
-                                        <th>Name</th><th>Email</th><th>Mailing</th><th>Cohort</th><th>Language</th>
-                                        <th>Sent</th><th>Opened</th><th>Clicked</th><th>Status</th><th>App Reg.</th>
+                                        <th>Name</th><th>Email</th><th>Mailing</th><th>Sub-Client</th><th>Country</th><th>Cohort</th>
+                                        <th>Sent</th><th>Opened</th><th>Clicked (H/Bot)</th><th>Status</th><th>Reg Status</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -434,17 +544,18 @@
                                             <td class="text-primary"><t t-esc="r.contact_name"/></td>
                                             <td><t t-esc="r.email"/></td>
                                             <td><t t-esc="r.campaign_subject"/></td>
+                                            <td><t t-esc="r.sub_client"/></td>
+                                            <td><t t-esc="r.country"/></td>
                                             <td><t t-esc="r.cohort_group"/></td>
-                                            <td><t t-esc="r.language"/></td>
                                             <td><t t-esc="r.sent_datetime"/></td>
                                             <td><t t-esc="r.open_datetime || '-'"/></td>
-                                            <td><t t-esc="r.links_click_datetime || '-'"/></td>
+                                            <td><t t-esc="r.links_click_datetime || '-'"/> (<t t-esc="r.human_clicks"/>/<t t-esc="r.robot_clicks"/>)</td>
                                             <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span></td>
-                                            <td><t t-esc="r.app_registered"/></td>
+                                            <td><t t-esc="r.registration_status"/></td>
                                         </tr>
                                     </t>
                                     <tr t-if="!this.state.recipientsPage.rows.length">
-                                        <td colspan="10" class="text-center text-muted py-3">No recipient trace rows match current filters.</td>
+                                        <td colspan="11" class="text-center text-muted py-3">No recipient trace rows match current filters.</td>
                                     </tr>
                                 </tbody>
                             </table>

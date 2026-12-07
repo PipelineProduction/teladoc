@@ -307,6 +307,17 @@ class DripActionGroupSchedule(models.Model):
             or email_from
         )
 
+        inferred_cat = self.action_group_id.report_category if self.action_group_id and self.action_group_id.report_category != "other" else False
+        if not inferred_cat:
+            subj_low = (template.subject or "").lower()
+            ag_code = (self.action_group_id.code or "").lower() if self.action_group_id else ""
+            if "family" in subj_low and "invit" in subj_low:
+                inferred_cat = "family_invite"
+            elif ag_code == "onboarding_launch" or "launch" in subj_low:
+                inferred_cat = "launch"
+            elif self.action_group_id and self.action_group_id.report_category:
+                inferred_cat = self.action_group_id.report_category
+
         mailing_vals = {
             "subject": template.subject,
             "email_from": email_from,
@@ -316,6 +327,8 @@ class DripActionGroupSchedule(models.Model):
             "contact_list_ids": [(6, 0, [self.mailing_list_id.id])],
             "drip_action_group_schedule_id": self.id,
             "drip_step_number": cycle_number,
+            "drip_report_category": template.drip_report_category or inferred_cat or "other",
+            "drip_audience_tag": template.drip_audience_tag or (self.action_group_id and self.action_group_id.audience_tag) or False,
             "schedule_type": "now",
             "schedule_date": False,
             "reply_to": reply_to,
