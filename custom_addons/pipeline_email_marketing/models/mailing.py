@@ -414,6 +414,15 @@ class MailingMailing(models.Model):
         index=True,
         help="Optional audience or geographic tag (e.g. 'Hong Kong') for targeted campaign reporting.",
     )
+    drip_internal_name = fields.Char(
+        string="Internal Email Name",
+        index=True,
+        help="Internal campaign identifier displayed in reports (e.g. 'vHealth - Launch #2 (2025)').",
+    )
+    drip_display_subject = fields.Char(
+        string="Report Email Subject Override",
+        help="Optional display subject override for reporting & Excel exports. Leave blank to use Email Subject Mapping rules or mailing subject.",
+    )
 
     def _get_recipients_domain(self):
         domain = super()._get_recipients_domain()

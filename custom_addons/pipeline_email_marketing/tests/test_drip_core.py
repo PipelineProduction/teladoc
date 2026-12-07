@@ -924,3 +924,69 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         hist_after = self.env["drip.reporting.group.baseline"].sudo().get_history_rows(limit=10)
         self.assertEqual(len(hist_after), 4)
         self.assertEqual(hist_after[0]["total_eligible"], 36000)
+
+    def test_dynamic_subject_mapping_and_step_subject_override(self):
+        Contact = self.env["mailing.contact"]
+        MList = self.env["mailing.list"]
+        Mailing = self.env["mailing.mailing"]
+        Trace = self.env["mailing.trace"]
+        Mapping = self.env["drip.reporting.subject.mapping"]
+        Report = self.env["drip.reporting.dashboard"]
+        Group = self.env["drip.action.group"]
+
+        ml = MList.create({"name": "Launch Mapping List"})
+        c = Contact.create({"name": "Launch Member", "email": "launch.map@example.com", "x_studio_vhealth_contact": True})
+
+        # Historical sent mailing where template subject used internal name 'vHealth - Launch #2 (2025)'
+        m_hist = Mailing.create({
+            "subject": "vHealth - Launch #2 (2025)",
+            "is_template": False,
+            "state": "done",
+            "sent_date": fields.Datetime.now(),
+            "drip_report_category": "launch",
+            "contact_list_ids": [(6, 0, [ml.id])],
+        })
+        Trace.create({
+            "mass_mailing_id": m_hist.id,
+            "model": "mailing.contact",
+            "res_id": c.id,
+            "email": c.email,
+            "trace_status": "open",
+            "sent_datetime": fields.Datetime.now(),
+            "open_datetime": fields.Datetime.now(),
+        })
+
+        # Dynamic mapping maps internal pattern to customer-facing Email Subject
+        Mapping.create({
+            "match_type": "exact",
+            "source_pattern": "vHealth - Launch #2 (2025)",
+            "internal_email_name": "vHealth - Launch #2 (2025)",
+            "display_subject": "Free vHealth cover for you and the family",
+        })
+
+        page = Report.get_campaigns_page({"date_preset": "all_time", "report_scope": "launch_report"}, search="vHealth - Launch #2")
+        matched = [r for r in page["rows"] if r["id"] == m_hist.id]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["internal_name"], "vHealth - Launch #2 (2025)")
+        self.assertEqual(matched[0]["subject"], "Free vHealth cover for you and the family")
+
+        # Direct mailing override takes precedence over rule mapping
+        m_hist.write({"drip_display_subject": "Custom Direct Launch #2 Subject"})
+        launch_data = Report.get_monthly_report_data("launch_emails", {"date_preset": "all_time"})
+        row_override = next(r for r in launch_data["mailing_rows"] if r["id"] == m_hist.id)
+        self.assertEqual(row_override["subject"], "Custom Direct Launch #2 Subject")
+
+        # Step-level internal_email_name & email_subject_override exist on drip.action.group.step
+        ag = Group.create({
+            "name": "Dynamic Launch Group",
+            "report_category": "launch",
+            "step_ids": [(0, 0, {
+                "sequence": 10,
+                "action_type": "send_email",
+                "template_subject_pattern": "vHealth - Launch #1 (2025)",
+                "internal_email_name": "vHealth - Launch #1 (2025)",
+                "email_subject_override": "We invite you to register with vHealth today",
+            })],
+        })
+        self.assertEqual(ag.step_ids[0].internal_email_name, "vHealth - Launch #1 (2025)")
+        self.assertEqual(ag.step_ids[0].email_subject_override, "We invite you to register with vHealth today")

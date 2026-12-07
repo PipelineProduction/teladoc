@@ -128,6 +128,14 @@ class DripActionGroupStep(models.Model):
         string="Fallback Template Subject",
         help="Used when Email Template is blank: exact or partial subject lookup in Email Marketing > Templates.",
     )
+    internal_email_name = fields.Char(
+        string="Internal Email Name",
+        help="Optional internal name stored on generated mailings for reports (e.g. 'vHealth - Launch #2 (2025)').",
+    )
+    email_subject_override = fields.Char(
+        string="Outgoing Email Subject",
+        help="Optional dynamic subject sent to recipients instead of the template's subject (e.g. 'Free vHealth cover for you and the family').",
+    )
 
     field_id = fields.Many2one(
         "ir.model.fields",

@@ -57,6 +57,8 @@
                                     <field name="sequence" widget="handle"/>
                                     <field name="action_type"/>
                                     <field name="name"/>
+                                    <field name="internal_email_name" optional="show"/>
+                                    <field name="email_subject_override" optional="show"/>
                                     <field name="delay_days"/>
                                     <field name="delay_minutes"/>
                                 </list>
@@ -72,6 +74,8 @@
                                         <group string="Email Configuration" invisible="action_type != 'send_email'">
                                             <field name="mailing_template_id"/>
                                             <field name="template_subject_pattern"/>
+                                            <field name="internal_email_name" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                                            <field name="email_subject_override" placeholder="e.g. Free vHealth cover for you and the family"/>
                                         </group>
                                         <group string="Contact Field Update" invisible="action_type != 'update_contact'">
                                             <field name="field_id"/>

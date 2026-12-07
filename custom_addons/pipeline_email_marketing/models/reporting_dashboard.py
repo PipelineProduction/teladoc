@@ -914,6 +914,9 @@ class DripReportingDashboard(models.AbstractModel):
             },
         }
 
+    def _get_subject_resolver(self):
+        return self.env["drip.reporting.subject.mapping"].build_resolver()
+
     def _query_top_link_trackers(self, filters, date_from, date_to):
         opts = self._report_options_from_filters(filters)
         cte_sql, cte_params = self._click_ctes_sql(opts)
@@ -958,20 +961,31 @@ class DripReportingDashboard(models.AbstractModel):
             domain.append(("create_date", ">=", date_from))
         if date_to:
             domain.append(("create_date", "<=", date_to))
-        return [
-            {
+        resolve_subject = self._get_subject_resolver()
+        rows = []
+        for lt in Tracker.search(domain, order="count desc, id desc", limit=10):
+            mm = lt.mass_mailing_id if ("mass_mailing_id" in lt._fields and lt.mass_mailing_id) else False
+            if mm:
+                _, resolved_subj = resolve_subject(
+                    raw_subject=mm.subject,
+                    schedule_name=mm.drip_action_group_schedule_id.name if mm.drip_action_group_schedule_id else "",
+                    mailing_internal_name=mm.drip_internal_name,
+                    mailing_display_subject=mm.drip_display_subject,
+                )
+            else:
+                resolved_subj = ""
+            rows.append({
                 "id": lt.id,
                 "create_date": fields.Datetime.to_string(lt.create_date) if lt.create_date else "",
                 "title": lt.title or lt.url or "",
                 "url": lt.url or "",
-                "mailing_id": lt.mass_mailing_id.id if ("mass_mailing_id" in lt._fields and lt.mass_mailing_id) else False,
-                "mailing_subject": lt.mass_mailing_id.subject if ("mass_mailing_id" in lt._fields and lt.mass_mailing_id) else "",
+                "mailing_id": mm.id if mm else False,
+                "mailing_subject": resolved_subj,
                 "count": int(lt.count or 0),
                 "robot_count": 0,
                 "raw_count": int(lt.count or 0),
-            }
-            for lt in Tracker.search(domain, order="count desc, id desc", limit=10)
-        ]
+            })
+        return rows
 
     def _query_failure_reasons(self, filters, date_from, date_to, kpis):
         opts = self._report_options_from_filters(filters)
@@ -1083,8 +1097,9 @@ class DripReportingDashboard(models.AbstractModel):
         unsub_sql = self._unsub_trace_cond_sql()
         where_sql, params = self._build_trace_where(filters, date_from, date_to)
         if search:
-            where_sql += " AND mm.subject ILIKE %s"
-            params.append(f"%{search.strip()}%")
+            where_sql += " AND (mm.subject ILIKE %s OR COALESCE(mm.drip_internal_name, '') ILIKE %s OR COALESCE(mm.drip_display_subject, '') ILIKE %s)"
+            sp = f"%{search.strip()}%"
+            params.extend([sp, sp, sp])
 
         attr_days = opts["attribution_days"]
         sent_ref_sql = "COALESCE(mt.sent_datetime, mm.sent_date, mt.create_date)"
@@ -1113,6 +1128,8 @@ class DripReportingDashboard(models.AbstractModel):
             SELECT
                 mm.id,
                 mm.subject,
+                mm.drip_internal_name,
+                mm.drip_display_subject,
                 mm.state,
                 ({cat_sql}) AS report_category,
                 ({tag_sql}) AS audience_tag,
@@ -1161,6 +1178,7 @@ class DripReportingDashboard(models.AbstractModel):
             for ml in self.env["mailing.list"].sudo().browse(list(set(list_ids)))
         }
 
+        resolve_subject = self._get_subject_resolver()
         rows = []
         for r in raw_rows:
             tot = r["total"]
@@ -1169,10 +1187,17 @@ class DripReportingDashboard(models.AbstractModel):
             opened = r["opened"]
             clicked = r["clicked"]
             t_clicks = r["total_clicks"]
+            internal_name, resolved_subject = resolve_subject(
+                raw_subject=r["subject"],
+                schedule_name=r["schedule_name"],
+                mailing_internal_name=r.get("drip_internal_name"),
+                mailing_display_subject=r.get("drip_display_subject"),
+            )
             rows.append({
                 "id": r["id"],
-                "subject": r["subject"] or "",
-                "internal_name": r["schedule_name"] or r["subject"] or "",
+                "subject": resolved_subject,
+                "raw_subject": r["subject"] or "",
+                "internal_name": internal_name,
                 "report_category": r["report_category"] or "other",
                 "audience_tag": r["audience_tag"] or "",
                 "state": r["state"] or "",
@@ -1237,9 +1262,9 @@ class DripReportingDashboard(models.AbstractModel):
         bounce_sql = effective_bounce_type_sql("mt")
         where_sql, params = self._build_trace_where(filters, date_from, date_to)
         if search:
-            where_sql += " AND (mt.email ILIKE %s OR mc.name ILIKE %s OR mm.subject ILIKE %s OR mc.x_studio_sub_client ILIKE %s)"
+            where_sql += " AND (mt.email ILIKE %s OR mc.name ILIKE %s OR mm.subject ILIKE %s OR COALESCE(mm.drip_internal_name, '') ILIKE %s OR COALESCE(mm.drip_display_subject, '') ILIKE %s OR mc.x_studio_sub_client ILIKE %s)"
             pattern = f"%{search.strip()}%"
-            params.extend([pattern, pattern, pattern, pattern])
+            params.extend([pattern, pattern, pattern, pattern, pattern, pattern])
 
         self.env.cr.execute(
             f"""
@@ -1262,6 +1287,9 @@ class DripReportingDashboard(models.AbstractModel):
                 mt.email,
                 mm.id AS mailing_id,
                 mm.subject AS campaign_subject,
+                mm.drip_internal_name,
+                mm.drip_display_subject,
+                sched.name AS schedule_name,
                 COALESCE(NULLIF(TRIM(mc.x_studio_cohort_group), ''), 'Unspecified') AS cohort_group,
                 COALESCE(NULLIF(TRIM(mc.x_studio_aetna_language), ''), 'English') AS language,
                 COALESCE(NULLIF(TRIM(mc.x_studio_sub_client), ''), 'Unclassified') AS sub_client,
@@ -1286,15 +1314,23 @@ class DripReportingDashboard(models.AbstractModel):
             """,
             cte_params + params + [int(limit), int(offset)],
         )
+        resolve_subject = self._get_subject_resolver()
         rows = []
         for r in self.env.cr.dictfetchall():
+            internal_name, resolved_subject = resolve_subject(
+                raw_subject=r["campaign_subject"],
+                schedule_name=r.get("schedule_name"),
+                mailing_internal_name=r.get("drip_internal_name"),
+                mailing_display_subject=r.get("drip_display_subject"),
+            )
             rows.append({
                 "id": r["id"],
                 "contact_id": r["contact_id"] or False,
                 "contact_name": r["contact_name"] or "",
                 "email": r["email"] or "",
                 "mailing_id": r["mailing_id"],
-                "campaign_subject": r["campaign_subject"] or "",
+                "campaign_subject": resolved_subject,
+                "campaign_internal_name": internal_name,
                 "cohort_group": r["cohort_group"],
                 "language": r["language"],
                 "sub_client": r["sub_client"],
@@ -1341,6 +1377,9 @@ class DripReportingDashboard(models.AbstractModel):
                 cc.click_id,
                 {sent_ref_sql} AS sent_timestamp,
                 mm.subject AS email_subject,
+                mm.drip_internal_name,
+                mm.drip_display_subject,
+                sched.name AS schedule_name,
                 ({cat_sql}) AS report_category,
                 cc.click_date,
                 ROUND((EXTRACT(EPOCH FROM (cc.click_date - {sent_ref_sql})) / 86400.0)::numeric, 2) AS days_between,
@@ -1376,10 +1415,19 @@ class DripReportingDashboard(models.AbstractModel):
             """,
             cte_params + params + [int(limit)],
         )
+        resolve_subject = self._get_subject_resolver()
         rows = []
         for r in self.env.cr.dictfetchall():
+            internal_name, resolved_subject = resolve_subject(
+                raw_subject=r["email_subject"],
+                schedule_name=r.get("schedule_name"),
+                mailing_internal_name=r.get("drip_internal_name"),
+                mailing_display_subject=r.get("drip_display_subject"),
+            )
             rows.append({
                 **r,
+                "email_subject": resolved_subject,
+                "internal_name": internal_name,
                 "sent_timestamp": fields.Datetime.to_string(r["sent_timestamp"]) if r["sent_timestamp"] else "",
                 "click_date": fields.Datetime.to_string(r["click_date"]) if r["click_date"] else "",
                 "days_between": float(r["days_between"] or 0.0),

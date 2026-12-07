@@ -17,6 +17,8 @@
             <xpath expr="//page[@name='settings']//field[@name='user_id']" position="after">
                 <field name="drip_report_category"/>
                 <field name="drip_audience_tag" placeholder="e.g. Hong Kong"/>
+                <field name="drip_internal_name" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                <field name="drip_display_subject" placeholder="Optional report subject override"/>
             </xpath>
         </field>
     </record>

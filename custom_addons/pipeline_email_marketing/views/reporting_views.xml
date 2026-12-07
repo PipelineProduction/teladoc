@@ -394,4 +394,58 @@
         <field name="res_model">drip.reporting.group.baseline</field>
         <field name="view_mode">list,form</field>
     </record>
+
+    <!-- ================================================================ -->
+    <!-- 8. Dynamic Email Subject Mappings                                -->
+    <!-- ================================================================ -->
+    <record id="view_drip_reporting_subject_mapping_list" model="ir.ui.view">
+        <field name="name">drip.reporting.subject.mapping.list</field>
+        <field name="model">drip.reporting.subject.mapping</field>
+        <field name="arch" type="xml">
+            <list string="Email Subject Mappings" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="match_type"/>
+                <field name="source_pattern" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                <field name="internal_email_name" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                <field name="display_subject" placeholder="e.g. Free vHealth cover for you and the family"/>
+                <field name="notes"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_reporting_subject_mapping_form" model="ir.ui.view">
+        <field name="name">drip.reporting.subject.mapping.form</field>
+        <field name="model">drip.reporting.subject.mapping</field>
+        <field name="arch" type="xml">
+            <form string="Email Subject Mapping">
+                <sheet>
+                    <group>
+                        <group string="Match Rule">
+                            <field name="sequence"/>
+                            <field name="active"/>
+                            <field name="match_type"/>
+                            <field name="source_pattern" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                        </group>
+                        <group string="Displayed Labels">
+                            <field name="internal_email_name" placeholder="e.g. vHealth - Launch #2 (2025)"/>
+                            <field name="display_subject" placeholder="e.g. Free vHealth cover for you and the family"/>
+                            <field name="notes"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_reporting_subject_mapping" model="ir.actions.act_window">
+        <field name="name">Email Subject Mappings</field>
+        <field name="res_model">drip.reporting.subject.mapping</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Map internal campaign names (e.g. vHealth - Launch #1 (2025)) to customer-facing Email Subjects dynamically across Dashboard and Excel reports.
+            </p>
+        </field>
+    </record>
 </odoo>

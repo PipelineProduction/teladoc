@@ -291,7 +291,7 @@ class DripActionGroupSchedule(models.Model):
             "Could not find template '%s' in Email Marketing > Templates."
         ) % (pattern or step.name or _("Unknown")))
 
-    def _create_and_send_mailing(self, cycle_number, template):
+    def _create_and_send_mailing(self, cycle_number, template, step=None):
         self.ensure_one()
         eligible_contacts = self._get_target_contacts()
         if not eligible_contacts:
@@ -328,8 +328,13 @@ class DripActionGroupSchedule(models.Model):
             elif self.action_group_id and self.action_group_id.report_category:
                 inferred_cat = self.action_group_id.report_category
 
+        step_subject = (step.email_subject_override or "").strip() if step else ""
+        step_internal = (step.internal_email_name or "").strip() if step else ""
+        effective_subject = step_subject or template.subject
+        effective_internal = step_internal or template.drip_internal_name or (template.subject if step_subject else False)
+
         mailing_vals = {
-            "subject": template.subject,
+            "subject": effective_subject,
             "email_from": email_from,
             "is_template": False,
             "keep_archives": True,
@@ -339,6 +344,8 @@ class DripActionGroupSchedule(models.Model):
             "drip_step_number": cycle_number,
             "drip_report_category": template.drip_report_category or inferred_cat or "other",
             "drip_audience_tag": template.drip_audience_tag or (self.action_group_id and self.action_group_id.audience_tag) or False,
+            "drip_internal_name": effective_internal,
+            "drip_display_subject": template.drip_display_subject or False,
             "schedule_type": "now",
             "schedule_date": False,
             "reply_to": reply_to,
@@ -347,7 +354,7 @@ class DripActionGroupSchedule(models.Model):
         if mail_server:
             mailing_vals["mail_server_id"] = mail_server.id
 
-        mailing_subject = template.subject
+        mailing_subject = effective_subject
         new_mailing = template.copy(default=mailing_vals)
         new_mailing.write({"mailing_domain": repr(self._get_recipient_domain())})
 
@@ -397,7 +404,7 @@ class DripActionGroupSchedule(models.Model):
         if step.action_type == "send_email":
             template = self._find_template_for_step(step)
             eligible_count = len(self._get_target_contacts())
-            mailing = self._create_and_send_mailing(cycle_number, template)
+            mailing = self._create_and_send_mailing(cycle_number, template, step=step)
             note = (
                 _("Dispatched '%s' (Mailing ID %d, state: %s) for %d recipients.") % (mailing.subject, mailing.id, mailing.state, eligible_count)
                 if mailing

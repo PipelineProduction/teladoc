@@ -20,6 +20,9 @@
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_monthly_report_wizard')">
                         Report Wizard
                     </button>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_reporting_subject_mapping')">
+                        Subject Mappings
+                    </button>
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_trace_report')">
                         Pivot &amp; Graph
                     </button>
@@ -425,7 +428,8 @@
                                     <tr>
                                         <th>Sent Date</th>
                                         <th>Category</th>
-                                        <th>Subject</th>
+                                        <th>Email</th>
+                                        <th>Email Subject</th>
                                         <th>Action Group</th>
                                         <th class="text-end">Delivered</th>
                                         <th class="text-end">Opened (%)</th>
@@ -440,6 +444,7 @@
                                         <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
                                             <td><t t-esc="row.sent_date"/></td>
                                             <td><span class="badge text-bg-light"><t t-esc="row.report_category"/></span></td>
+                                            <td class="text-dark"><t t-esc="row.internal_name"/></td>
                                             <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
                                             <td class="text-end"><t t-esc="row.delivered"/></td>
@@ -451,7 +456,7 @@
                                         </tr>
                                     </t>
                                     <tr t-if="!this.state.dashboard.tables.recent_campaigns.length">
-                                        <td colspan="10" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
+                                        <td colspan="11" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -595,7 +600,7 @@
                             <table class="table table-sm table-hover align-middle">
                                 <thead class="table-light">
                                     <tr>
-                                        <th>Sent Date</th><th>Category</th><th>Subject</th><th>Action Group</th><th>List</th>
+                                        <th>Sent Date</th><th>Category</th><th>Email</th><th>Email Subject</th><th>Action Group</th><th>List</th>
                                         <th class="text-end">Delivered</th><th class="text-end">Opened</th>
                                         <th class="text-end">Unique Clicks</th><th class="text-end">Human Clicks</th><th class="text-end">Bots</th>
                                         <th class="text-end">Reg / Non / Uncl</th><th class="text-end">Bounced (H/S)</th><th class="text-end">Open %</th><th class="text-end">CTOR %</th>
@@ -606,6 +611,7 @@
                                         <tr class="cursor-pointer" t-on-click="() => this.openRecord('mailing.mailing', row.id)">
                                             <td><t t-esc="row.sent_date"/></td>
                                             <td><span class="badge text-bg-light"><t t-esc="row.report_category"/></span></td>
+                                            <td class="text-dark"><t t-esc="row.internal_name"/></td>
                                             <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
                                             <td><t t-esc="row.mailing_list_name || '-'"/></td>
