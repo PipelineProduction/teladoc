@@ -48,6 +48,12 @@
               action="action_drip_product_mapping"
               sequence="10"/>
 
+    <menuitem id="menu_drip_subject_mapping"
+              name="Email Subject Mappings"
+              parent="menu_drip_model_category"
+              action="action_drip_reporting_subject_mapping"
+              sequence="20"/>
+
     <menuitem id="menu_drip_reporting_category"
               name="Reporting"
               parent="menu_drip_process_root"
@@ -135,12 +141,6 @@
               parent="menu_drip_config_category"
               action="action_drip_gsheet_sync_rule"
               sequence="35"/>
-
-    <menuitem id="menu_drip_subject_mapping"
-              name="Email Subject Mappings"
-              parent="menu_drip_config_category"
-              action="action_drip_reporting_subject_mapping"
-              sequence="40"/>
 
     <menuitem id="menu_drip_setup_wizard"
               name="Setup Preset &amp; Legacy Migration"
