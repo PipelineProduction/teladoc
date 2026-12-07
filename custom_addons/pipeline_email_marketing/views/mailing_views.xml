@@ -14,7 +14,7 @@
         <field name="model">mailing.mailing</field>
         <field name="inherit_id" ref="mass_mailing.view_mail_mass_mailing_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//group[@string='Tracking']//field[@name='user_id']" position="after">
+            <xpath expr="//page[@name='settings']//field[@name='user_id']" position="after">
                 <field name="drip_report_category"/>
                 <field name="drip_audience_tag" placeholder="e.g. Hong Kong"/>
             </xpath>
