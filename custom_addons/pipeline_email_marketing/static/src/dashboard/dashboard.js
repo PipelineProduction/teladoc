@@ -74,6 +74,15 @@ export class DripReportingDashboard extends Component {
             dashboard: null,
             campaignsPage: { rows: [], total: 0, offset: 0, limit: 25, search: "" },
             recipientsPage: { rows: [], total: 0, offset: 0, limit: 50, search: "" },
+            staticBaselineForm: {
+                report_month: "",
+                total_eligible: "",
+                marketable_members: "",
+                note: "",
+                saving: false,
+                error: "",
+                success: "",
+            },
         });
 
         const initDashboard = async () => {
@@ -142,6 +151,18 @@ export class DripReportingDashboard extends Component {
         try {
             const filters = this._cleanFilters();
             this.state.dashboard = await this.orm.call("drip.reporting.dashboard", "get_dashboard_data", [filters]);
+            const elig = this.state.dashboard?.eligibility_reconciliation;
+            const sb = elig?.static_baseline;
+            if (sb && sb.has_data) {
+                this.state.staticBaselineForm.total_eligible = String(sb.total_eligible);
+                this.state.staticBaselineForm.marketable_members = String(sb.marketable_members);
+                this.state.staticBaselineForm.report_month = sb.report_month || this.state.filters.report_month || "";
+                this.state.staticBaselineForm.note = sb.note || "";
+            } else if (elig && this.state.staticBaselineForm.total_eligible === "") {
+                this.state.staticBaselineForm.total_eligible = String(elig.eligible_contacts || 0);
+                this.state.staticBaselineForm.marketable_members = String(elig.marketable_members || 0);
+                this.state.staticBaselineForm.report_month = this.state.filters.report_month || "";
+            }
         } catch (err) {
             this.state.error = err?.data?.message || err?.message || "Failed to load reporting metrics.";
         } finally {
@@ -336,6 +357,128 @@ export class DripReportingDashboard extends Component {
                     scales: { y: { beginAtZero: true } },
                 },
             }));
+        }
+
+        const groupPieCanvas = this._getCanvas("groupEligibilityPieChart");
+        if (groupPieCanvas) {
+            const prev = this.liveStaticPreview();
+            const hasValues = prev.no_email_or_duplicate > 0 || prev.marketable_members > 0;
+            this._charts.push(new window.Chart(groupPieCanvas.getContext("2d"), {
+                type: "pie",
+                data: {
+                    labels: [
+                        `No email / duplicate (${prev.no_email_pct}%)`,
+                        `Marketable members (${prev.marketable_pct}%)`,
+                    ],
+                    datasets: [{
+                        data: hasValues ? [prev.no_email_or_duplicate, prev.marketable_members] : [1, 0],
+                        backgroundColor: hasValues ? ["#3366CC", "#DC3912"] : ["#E5E7EB", "#E5E7EB"],
+                        borderWidth: 2,
+                        borderColor: "#FFFFFF",
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: "bottom" },
+                    },
+                },
+            }));
+        }
+    }
+
+    isReport2Scope() {
+        const scope = this.state.filters.report_scope || "all";
+        return scope !== "launch_report" && scope !== "launch" && scope !== "family_invite";
+    }
+
+    liveStaticPreview() {
+        const elig = this.state.dashboard?.eligibility_reconciliation || {};
+        const sb = elig.static_baseline || {};
+        const rawTe = this.state.staticBaselineForm.total_eligible;
+        const rawMm = this.state.staticBaselineForm.marketable_members;
+        const te = rawTe !== "" && rawTe !== null && rawTe !== undefined
+            ? Math.max(parseInt(rawTe, 10) || 0, 0)
+            : (sb.has_data ? sb.total_eligible : (elig.eligible_contacts || 0));
+        const mm = rawMm !== "" && rawMm !== null && rawMm !== undefined
+            ? Math.max(parseInt(rawMm, 10) || 0, 0)
+            : (sb.has_data ? sb.marketable_members : (elig.marketable_members || 0));
+        const noEmail = Math.max(te - mm, 0);
+        const noEmailPct = te > 0 ? Math.round((noEmail / te) * 10000) / 100 : 0;
+        const marketablePct = te > 0 ? Math.round((mm / te) * 10000) / 100 : 0;
+        const traced = elig.unique_traced_emails || 0;
+        const diff = mm - traced;
+        return {
+            total_eligible: te,
+            marketable_members: mm,
+            no_email_or_duplicate: noEmail,
+            no_email_pct: noEmailPct.toFixed(2),
+            marketable_pct: marketablePct.toFixed(2),
+            members_in_report: traced,
+            difference: diff,
+        };
+    }
+
+    async saveStaticBaseline() {
+        const form = this.state.staticBaselineForm;
+        form.error = "";
+        form.success = "";
+        const te = parseInt(form.total_eligible, 10);
+        const mm = parseInt(form.marketable_members, 10);
+        if (Number.isNaN(te) || Number.isNaN(mm) || te < 0 || mm < 0) {
+            form.error = "Please enter valid non-negative integers for Eligible and Marketable members.";
+            return;
+        }
+        if (mm > te) {
+            form.error = "Marketable Members cannot exceed Total Eligible Members.";
+            return;
+        }
+        form.saving = true;
+        try {
+            const res = await this.orm.call("drip.reporting.dashboard", "save_static_group_baseline", [
+                te,
+                mm,
+                (form.report_month || "").trim(),
+                (form.note || "").trim(),
+            ]);
+            if (this.state.dashboard?.eligibility_reconciliation) {
+                this.state.dashboard.eligibility_reconciliation.static_baseline = res.active;
+                this.state.dashboard.eligibility_reconciliation.baseline_history = res.history;
+            }
+            form.success = `Saved snapshot #${res.created_id} to history.`;
+            requestAnimationFrame(() => requestAnimationFrame(() => this.renderOverviewCharts()));
+        } catch (err) {
+            form.error = err?.data?.message || err?.message || "Failed to save baseline snapshot.";
+        } finally {
+            form.saving = false;
+        }
+    }
+
+    async reuseBaseline(baselineId) {
+        const form = this.state.staticBaselineForm;
+        form.error = "";
+        form.success = "";
+        form.saving = true;
+        try {
+            const res = await this.orm.call("drip.reporting.dashboard", "restore_static_group_baseline", [
+                baselineId,
+                this.state.filters.report_month || "",
+            ]);
+            if (this.state.dashboard?.eligibility_reconciliation) {
+                this.state.dashboard.eligibility_reconciliation.static_baseline = res.active;
+                this.state.dashboard.eligibility_reconciliation.baseline_history = res.history;
+            }
+            form.total_eligible = String(res.active.total_eligible);
+            form.marketable_members = String(res.active.marketable_members);
+            form.report_month = res.active.report_month || "";
+            form.note = res.active.note || "";
+            form.success = `Restored as snapshot #${res.created_id}.`;
+            requestAnimationFrame(() => requestAnimationFrame(() => this.renderOverviewCharts()));
+        } catch (err) {
+            form.error = err?.data?.message || err?.message || "Failed to restore snapshot.";
+        } finally {
+            form.saving = false;
         }
     }
 

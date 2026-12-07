@@ -63,12 +63,54 @@ class DripMonthlyReportWizard(models.TransientModel):
     exclude_non_cta = fields.Boolean(string="Exclude Non-CTA / Footer Links", default=True)
     attribution_days = fields.Integer(string="Registration Attribution Window (Days)", default=7, required=True)
 
-    @api.onchange("period_mode")
+    static_total_eligible = fields.Integer(
+        string="Total Eligible Members (Static)",
+        help="Static Original Group Data count from client eligibility sheet (e.g. Aetna).",
+    )
+    static_marketable_members = fields.Integer(
+        string="Marketable Members (Static)",
+        help="Static Marketable Members count from client eligibility sheet.",
+    )
+    static_no_email_or_duplicate = fields.Integer(
+        string="No Email / Duplicate Address Used",
+        compute="_compute_static_derived",
+    )
+    static_no_email_pct = fields.Float(
+        string="No Email / Duplicate (%)",
+        digits=(6, 2),
+        compute="_compute_static_derived",
+    )
+    static_note = fields.Char(
+        string="Baseline Update Note",
+        help="Optional reason/source stored in update history when saved.",
+    )
+    save_baseline_to_history = fields.Boolean(
+        string="Save Static Baseline to History",
+        default=True,
+    )
+
+    @api.depends("static_total_eligible", "static_marketable_members")
+    def _compute_static_derived(self):
+        for rec in self:
+            te = max(rec.static_total_eligible or 0, 0)
+            mm = max(rec.static_marketable_members or 0, 0)
+            no_email = max(te - mm, 0)
+            rec.static_no_email_or_duplicate = no_email
+            rec.static_no_email_pct = round((float(no_email) / float(te)) * 100.0, 2) if te else 0.0
+
+    @api.onchange("period_mode", "report_type", "report_month")
     def _onchange_period_mode(self):
         today = fields.Date.context_today(self)
         if self.period_mode == "custom" and not self.date_from:
             self.date_from = date(today.year, today.month, 1)
             self.date_to = today
+        if self.report_type == "campaigns" and not self.static_total_eligible:
+            month_key = (self.report_month or "").strip() if self.period_mode == "month" else None
+            sb = self.env["drip.reporting.group.baseline"].sudo().get_active_baseline(month_key)
+            if sb.get("has_data"):
+                self.static_total_eligible = sb["total_eligible"]
+                self.static_marketable_members = sb["marketable_members"]
+                self.static_note = sb.get("note") or ""
 
     def _build_filters(self):
         self.ensure_one()
@@ -92,11 +134,26 @@ class DripMonthlyReportWizard(models.TransientModel):
             "robot_window_seconds": self.robot_window_seconds,
             "exclude_non_cta": self.exclude_non_cta,
             "attribution_days": self.attribution_days,
+            "static_total_eligible": self.static_total_eligible or "",
+            "static_marketable_members": self.static_marketable_members or 0,
+            "static_note": (self.static_note or "").strip(),
         }
         return filters
 
     def action_generate_xlsx(self):
         self.ensure_one()
+        if (
+            self.report_type == "campaigns"
+            and self.save_baseline_to_history
+            and self.static_total_eligible
+        ):
+            month_key = (self.report_month or "").strip() if self.period_mode == "month" else ""
+            self.env["drip.reporting.dashboard"].save_static_group_baseline(
+                self.static_total_eligible,
+                self.static_marketable_members,
+                report_month=month_key,
+                note=self.static_note or "",
+            )
         res = self.env["drip.reporting.excel"].generate_monthly_xlsx(
             report_type=self.report_type,
             filters=self._build_filters(),

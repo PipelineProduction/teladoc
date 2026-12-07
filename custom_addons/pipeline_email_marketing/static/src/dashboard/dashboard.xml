@@ -429,6 +429,157 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Report 2: Campaigns — Static Original Group Data Baseline, Pie Chart & Bottom History Table -->
+                    <div class="card p-3 mt-3" t-if="this.isReport2Scope() and this.state.dashboard.eligibility_reconciliation">
+                        <t t-set="sb" t-value="this.state.dashboard.eligibility_reconciliation.static_baseline || {}"/>
+                        <t t-set="prev" t-value="this.liveStaticPreview()"/>
+                        <t t-set="histRows" t-value="this.state.dashboard.eligibility_reconciliation.baseline_history || []"/>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                            <div>
+                                <h6 class="fw-bold mb-0">Report 2: Campaigns — Original Group Data from Aetna (Static Baseline)</h6>
+                                <small class="text-muted">Update Total Eligible &amp; Marketable Members anytime for the Result sheet &amp; chart; every save appends to history below.</small>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge text-bg-primary" t-if="sb.has_data">Active Snapshot #<t t-esc="sb.id"/> (<t t-esc="sb.updated_on"/>)</span>
+                                <span class="badge text-bg-secondary" t-else="">Using Live DB Fallback</span>
+                            </div>
+                        </div>
+
+                        <div t-if="this.state.staticBaselineForm.error" class="alert alert-danger py-2 mb-2">
+                            <t t-esc="this.state.staticBaselineForm.error"/>
+                        </div>
+                        <div t-if="this.state.staticBaselineForm.success" class="alert alert-success py-2 mb-2">
+                            <t t-esc="this.state.staticBaselineForm.success"/>
+                        </div>
+
+                        <div class="row g-3 align-items-stretch">
+                            <div class="col-12 col-lg-7">
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6 col-sm-3">
+                                        <label class="form-label form-label-sm text-muted mb-1">Month (YYYY-MM)</label>
+                                        <input type="text" class="form-control form-control-sm" placeholder="All / YYYY-MM"
+                                               t-att-value="this.state.staticBaselineForm.report_month"
+                                               t-on-input="(ev) => { this.state.staticBaselineForm.report_month = ev.target.value; }"/>
+                                    </div>
+                                    <div class="col-6 col-sm-4">
+                                        <label class="form-label form-label-sm text-muted mb-1">Total Eligible Members</label>
+                                        <input type="number" min="0" class="form-control form-control-sm"
+                                               t-att-value="this.state.staticBaselineForm.total_eligible"
+                                               t-on-input="(ev) => { this.state.staticBaselineForm.total_eligible = ev.target.value; }"/>
+                                    </div>
+                                    <div class="col-6 col-sm-4">
+                                        <label class="form-label form-label-sm text-muted mb-1">Marketable Members</label>
+                                        <input type="number" min="0" class="form-control form-control-sm"
+                                               t-att-value="this.state.staticBaselineForm.marketable_members"
+                                               t-on-input="(ev) => { this.state.staticBaselineForm.marketable_members = ev.target.value; }"/>
+                                    </div>
+                                    <div class="col-12 col-sm-8">
+                                        <label class="form-label form-label-sm text-muted mb-1">Update Note / Source</label>
+                                        <input type="text" class="form-control form-control-sm" placeholder="e.g. Sept 2026 Aetna roster"
+                                               t-att-value="this.state.staticBaselineForm.note"
+                                               t-on-input="(ev) => { this.state.staticBaselineForm.note = ev.target.value; }"/>
+                                    </div>
+                                    <div class="col-12 col-sm-4 d-flex align-items-end">
+                                        <button type="button" class="btn btn-primary btn-sm w-100"
+                                                t-att-disabled="this.state.staticBaselineForm.saving"
+                                                t-on-click="() => this.saveStaticBaseline()">
+                                            <t t-if="this.state.staticBaselineForm.saving">Saving...</t>
+                                            <t t-else="">Save &amp; Log History</t>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-bordered mb-2">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th>Total eligible members</th>
+                                                <th>No email addresses or duplicate email address used</th>
+                                                <th>Marketable members</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr class="fw-bold">
+                                                <td><t t-esc="prev.total_eligible"/></td>
+                                                <td class="text-primary"><t t-esc="prev.no_email_or_duplicate"/> (<t t-esc="prev.no_email_pct"/>%)</td>
+                                                <td class="text-danger"><t t-esc="prev.marketable_members"/> (<t t-esc="prev.marketable_pct"/>%)</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                    <table class="table table-sm mb-0">
+                                        <tbody>
+                                            <tr>
+                                                <td>Marketable members</td>
+                                                <td class="text-end fw-semibold"><t t-esc="prev.marketable_members"/></td>
+                                            </tr>
+                                            <tr>
+                                                <td>Members in this report</td>
+                                                <td class="text-end fw-semibold"><t t-esc="prev.members_in_report"/></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="fw-bold">Difference (Marketable - In Report)</td>
+                                                <td class="text-end fw-bold"><t t-esc="prev.difference"/></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-lg-5 d-flex flex-column">
+                                <div class="border rounded p-2 flex-grow-1" style="min-height: 240px; position: relative;">
+                                    <canvas data-chart="groupEligibilityPieChart"/>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bottom-side History Table -->
+                        <div class="mt-3 pt-3 border-top">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0">Static Group Data Update History (<t t-esc="histRows.length"/>)</h6>
+                                <small class="text-muted">Every update creates an immutable snapshot row.</small>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Updated On</th>
+                                            <th>Updated By</th>
+                                            <th>Month</th>
+                                            <th class="text-end">Total Eligible</th>
+                                            <th class="text-end">No Email / Duplicate</th>
+                                            <th class="text-end">Marketable</th>
+                                            <th>Note</th>
+                                            <th class="text-end">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <t t-foreach="histRows" t-as="h" t-key="h.id">
+                                            <tr>
+                                                <td class="small"><t t-esc="h.updated_on"/></td>
+                                                <td class="small"><t t-esc="h.updated_by"/></td>
+                                                <td><span class="badge text-bg-light"><t t-esc="h.report_month || 'Default'"/></span></td>
+                                                <td class="text-end fw-semibold"><t t-esc="h.total_eligible"/></td>
+                                                <td class="text-end text-primary"><t t-esc="h.no_email_or_duplicate"/> (<t t-esc="h.no_email_or_duplicate_pct"/>%)</td>
+                                                <td class="text-end text-danger"><t t-esc="h.marketable_members"/> (<t t-esc="h.marketable_pct"/>%)</td>
+                                                <td class="small text-muted"><t t-esc="h.note || '-'"/></td>
+                                                <td class="text-end">
+                                                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2"
+                                                            t-att-disabled="this.state.staticBaselineForm.saving"
+                                                            t-on-click="() => this.reuseBaseline(h.id)">
+                                                        Reuse
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        </t>
+                                        <tr t-if="!histRows.length">
+                                            <td colspan="8" class="text-center text-muted py-3">No static group data updates saved yet. Enter numbers above and click Save &amp; Log History.</td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </t>
 
                 <!-- TAB 2: CAMPAIGNS -->

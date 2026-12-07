@@ -280,6 +280,18 @@
                 <group string="Specific Mailings (Optional Override)">
                     <field name="mailing_ids" widget="many2many_tags" nolabel="1"/>
                 </group>
+                <group string="Report 2: Original Group Data from Aetna (Static)" invisible="report_type != 'campaigns'">
+                    <group>
+                        <field name="static_total_eligible"/>
+                        <field name="static_marketable_members"/>
+                        <field name="save_baseline_to_history"/>
+                    </group>
+                    <group>
+                        <field name="static_no_email_or_duplicate"/>
+                        <field name="static_no_email_pct"/>
+                        <field name="static_note" placeholder="e.g. Sept 2026 Aetna roster"/>
+                    </group>
+                </group>
                 <group string="Robot Click &amp; Attribution Controls">
                     <group>
                         <field name="exclude_robot_clicks"/>
@@ -327,6 +339,59 @@
     <record id="action_drip_robot_click_rule" model="ir.actions.act_window">
         <field name="name">Robot Click &amp; Link Rules</field>
         <field name="res_model">drip.robot.click.rule</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- ================================================================ -->
+    <!-- 7. Static Group Data Baseline History (Report 2: Campaigns)      -->
+    <!-- ================================================================ -->
+    <record id="view_drip_reporting_group_baseline_list" model="ir.ui.view">
+        <field name="name">drip.reporting.group.baseline.list</field>
+        <field name="model">drip.reporting.group.baseline</field>
+        <field name="arch" type="xml">
+            <list string="Static Group Data Update History" create="true" edit="false">
+                <field name="create_date" string="Updated On"/>
+                <field name="create_uid" string="Updated By"/>
+                <field name="report_month"/>
+                <field name="total_eligible"/>
+                <field name="no_email_or_duplicate"/>
+                <field name="no_email_or_duplicate_pct"/>
+                <field name="marketable_members"/>
+                <field name="marketable_pct"/>
+                <field name="note"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_reporting_group_baseline_form" model="ir.ui.view">
+        <field name="name">drip.reporting.group.baseline.form</field>
+        <field name="model">drip.reporting.group.baseline</field>
+        <field name="arch" type="xml">
+            <form string="Static Group Data Baseline Snapshot">
+                <sheet>
+                    <group>
+                        <group string="Entered Group Data">
+                            <field name="report_month" placeholder="YYYY-MM (or leave blank for default)"/>
+                            <field name="total_eligible"/>
+                            <field name="marketable_members"/>
+                            <field name="note"/>
+                        </group>
+                        <group string="Computed Breakdown &amp; Audit">
+                            <field name="no_email_or_duplicate"/>
+                            <field name="no_email_or_duplicate_pct"/>
+                            <field name="marketable_pct"/>
+                            <field name="create_date" readonly="1" string="Recorded On"/>
+                            <field name="create_uid" readonly="1" string="Recorded By"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_reporting_group_baseline" model="ir.actions.act_window">
+        <field name="name">Static Group Data History</field>
+        <field name="res_model">drip.reporting.group.baseline</field>
         <field name="view_mode">list,form</field>
     </record>
 </odoo>

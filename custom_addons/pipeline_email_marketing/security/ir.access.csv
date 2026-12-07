@@ -59,3 +59,6 @@ access_drip_robot_click_rule_mm_user,drip robot click rule mm user,drip.robot.cl
 access_drip_monthly_report_wizard_user,drip monthly report wizard user,drip.monthly.report.wizard,pipeline_email_marketing.group_drip_marketing_user,crud,
 access_drip_monthly_report_wizard_manager,drip monthly report wizard manager,drip.monthly.report.wizard,pipeline_email_marketing.group_drip_marketing_manager,crud,
 access_drip_monthly_report_wizard_mm_user,drip monthly report wizard mm user,drip.monthly.report.wizard,mass_mailing.group_mass_mailing_user,crud,
+access_drip_group_baseline_user,drip group baseline user,drip.reporting.group.baseline,pipeline_email_marketing.group_drip_marketing_user,cru,
+access_drip_group_baseline_manager,drip group baseline manager,drip.reporting.group.baseline,pipeline_email_marketing.group_drip_marketing_manager,crud,
+access_drip_group_baseline_mm_user,drip group baseline mm user,drip.reporting.group.baseline,mass_mailing.group_mass_mailing_user,crud,

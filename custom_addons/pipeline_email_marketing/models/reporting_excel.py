@@ -243,9 +243,78 @@ class DripReportingExcel(models.AbstractModel):
             fmt["subtitle"],
         )
 
-        # Block 1: Audience & Eligibility Reconciliation
+        # Block 0: Original Group Data from Aetna (static baseline + pie chart)
         elig = data["eligibility"]
+        static = elig.get("static_baseline") or {}
+        has_static = bool(static.get("has_data"))
+        static_te = int(static["total_eligible"]) if has_static else int(elig["eligible_contacts"])
+        static_mm = int(static["marketable_members"]) if has_static else int(elig["marketable_members"])
+        source_tag = f"Snapshot ({static.get('report_month') or 'All'})" if has_static else "Live Eligibility Fallback"
+
         r_idx = 3
+        ws.set_row(r_idx, 22)
+        ws.merge_range(r_idx, 0, r_idx, 2, f"Original Group Data from Aetna (static) — {source_tag}", fmt["section"])
+        r_idx += 1
+        self._write_table_headers(
+            ws,
+            r_idx,
+            ["Total eligible members", "No email addresses or duplicate email address used", "Marketable members"],
+            fmt["header"],
+            row_height=34,
+        )
+        r_idx += 1
+        ws.set_row(r_idx, 20)
+        ws.write_number(r_idx, 0, static_te, fmt["int"])
+        ws.write_formula(r_idx, 1, "=MAX(A6-C6, 0)", fmt["int"])
+        ws.write_number(r_idx, 2, static_mm, fmt["int"])
+        r_idx += 1
+        ws.set_row(r_idx, 20)
+        ws.write(r_idx, 0, "", fmt["text"])
+        ws.write_formula(r_idx, 1, "=IFERROR(B6/A6, 0)", fmt["pct"])
+        ws.write_formula(r_idx, 2, "=IFERROR(C6/A6, 0)", fmt["pct"])
+        r_idx += 2
+
+        ws.set_row(r_idx, 20)
+        ws.write(r_idx, 0, "Marketable members", fmt["text"])
+        ws.write_formula(r_idx, 1, "=C6", fmt["int"])
+        ws.merge_range(
+            r_idx, 2, r_idx, 3,
+            static.get("note") or ("Entered static group baseline" if has_static else "Using live Eligible contacts until a static snapshot is saved"),
+            fmt["note"],
+        )
+        r_idx += 1
+        ws.set_row(r_idx, 20)
+        ws.write(r_idx, 0, "Members in this report", fmt["text"])
+        ws.write_number(r_idx, 1, elig["unique_traced_emails"], fmt["int"])
+        ws.merge_range(r_idx, 2, r_idx, 3, "Unique recipient email addresses traced across selected campaigns", fmt["note"])
+        r_idx += 1
+        ws.set_row(r_idx, 28)
+        ws.write(r_idx, 0, "Difference", fmt["total_label"])
+        ws.write_formula(r_idx, 1, "=B9-B10", fmt["total_int"])
+        ws.merge_range(
+            r_idx, 2, r_idx, 3,
+            "Positive = unengaged/excluded marketable members; negative = members reached outside static list (e.g. personal email or added post-snapshot)",
+            fmt["note"],
+        )
+
+        pie = wb.add_chart({"type": "pie"})
+        pie.add_series({
+            "name": "Original Group Data from Aetna (static)",
+            "categories": ["Result", 4, 1, 4, 2],
+            "values": ["Result", 5, 1, 5, 2],
+            "points": [
+                {"fill": {"color": "#3366CC"}},
+                {"fill": {"color": "#DC3912"}},
+            ],
+            "data_labels": {"percentage": True, "value": True, "separator": "\n"},
+        })
+        pie.set_title({"name": "Marketable vs No Email / Duplicate"})
+        pie.set_legend({"position": "top"})
+        pie.set_size({"width": 440, "height": 230})
+        ws.insert_chart(3, 4, pie)
+
+        # Block 1: Audience & Eligibility Reconciliation (below chart area)
+        r_idx = 15
         ws.set_row(r_idx, 22)
         ws.merge_range(r_idx, 0, r_idx, 7, "Audience Eligibility & Marketable Member Reconciliation", fmt["section"])
         r_idx += 1
@@ -399,7 +468,33 @@ class DripReportingExcel(models.AbstractModel):
             ws.write_formula(r_idx, 10, f"=IFERROR(E{tot_er}/C{tot_er}, 0)", fmt["total_pct"])
             r_idx += 1
 
-        self._fit_columns(ws, [24, 18, 28, 36, 19, 11, 11, 13, 14, 15, 14, 16, 16, 11, 13, 11, 13, 12, 12, 15])
+        self._fit_columns(ws, [26, 24, 28, 36, 19, 11, 11, 13, 14, 15, 14, 16, 16, 11, 13, 11, 13, 12, 12, 15])
+
+    def _write_group_data_history_tab(self, wb, fmt, history_rows):
+        ws = wb.add_worksheet("GroupDataHistory")
+        ws.hide_gridlines(2)
+        headers = [
+            "Updated On", "Updated By", "Month / Scope",
+            "Total Eligible Members", "No Email / Duplicate", "No Email %",
+            "Marketable Members", "Marketable %", "Note",
+        ]
+        self._write_table_headers(ws, 0, headers, fmt["header"], row_height=26)
+        r_idx = 1
+        if not history_rows:
+            ws.merge_range(r_idx, 0, r_idx, 8, "No static group eligibility snapshots recorded yet.", fmt["text"])
+        else:
+            for row in history_rows:
+                ws.write(r_idx, 0, row.get("updated_on") or "", fmt["text"])
+                ws.write(r_idx, 1, row.get("updated_by") or "", fmt["text"])
+                ws.write(r_idx, 2, row.get("report_month") or "All / Default", fmt["text"])
+                ws.write_number(r_idx, 3, int(row.get("total_eligible") or 0), fmt["int"])
+                ws.write_number(r_idx, 4, int(row.get("no_email_or_duplicate") or 0), fmt["int"])
+                ws.write_number(r_idx, 5, float(row.get("no_email_or_duplicate_pct") or 0.0) / 100.0, fmt["pct"])
+                ws.write_number(r_idx, 6, int(row.get("marketable_members") or 0), fmt["int"])
+                ws.write_number(r_idx, 7, float(row.get("marketable_pct") or 0.0) / 100.0, fmt["pct"])
+                ws.write(r_idx, 8, row.get("note") or "", fmt["text_wrap"])
+                r_idx += 1
+        self._fit_columns(ws, [20, 22, 16, 20, 20, 12, 18, 13, 40])
 
     def _write_segment_tab(self, wb, fmt, sheet_name, seg_key, seg_label, rows):
         ws = wb.add_worksheet(sheet_name)
@@ -526,6 +621,7 @@ class DripReportingExcel(models.AbstractModel):
             prefix = "vHealth_Report_Launch_Emails"
         else:
             self._write_campaigns_result_sheet(wb, fmt, data)
+            self._write_group_data_history_tab(wb, fmt, data["eligibility"].get("baseline_history") or [])
             self._write_segment_tab(wb, fmt, "CountryBreakdown", "country", "Country", data["country_rows"])
             self._write_segment_tab(wb, fmt, "CohortBreakdown", "cohort", "Cohort Group", data["cohort_rows"])
             self._write_segment_tab(wb, fmt, "LanguageBreakdown", "language", "Language", data["language_rows"])

@@ -4,6 +4,7 @@ import csv
 import io
 from datetime import date, datetime, time, timedelta
 from odoo import api, fields, models, _
+from odoo.exceptions import UserError
 from .reporting_trace_sql import (
     effective_audience_tag_sql,
     effective_bounce_type_sql,
@@ -106,6 +107,12 @@ class DripReportingDashboard(models.AbstractModel):
             prev_from = prev_to - span + timedelta(seconds=1)
             return date_from, date_to, prev_from, prev_to
         return None, None, None, None
+
+    def _resolve_report_month_key(self, filters):
+        filters = filters or {}
+        if filters.get("report_month"):
+            return str(filters["report_month"]).strip()
+        return None
 
     def _report_options_from_filters(self, filters):
         return {
@@ -698,6 +705,29 @@ class DripReportingDashboard(models.AbstractModel):
         )
         rep = self.env.cr.dictfetchone() or {}
         traced_emails = rep.get("unique_traced_emails", 0)
+
+        Baseline = self.env["drip.reporting.group.baseline"].sudo()
+        month_key = self._resolve_report_month_key(filters)
+        static_baseline = Baseline.get_active_baseline(month_key)
+        override_te = filters.get("static_total_eligible")
+        override_mm = filters.get("static_marketable_members")
+        if override_te not in (None, "", 0, "0"):
+            te_val = max(int(override_te), 0)
+            mm_val = min(max(int(override_mm or 0), 0), te_val)
+            no_email_val = max(te_val - mm_val, 0)
+            static_baseline = {
+                **static_baseline,
+                "has_data": True,
+                "report_month": month_key or static_baseline.get("report_month") or "",
+                "total_eligible": te_val,
+                "marketable_members": mm_val,
+                "no_email_or_duplicate": no_email_val,
+                "no_email_or_duplicate_pct": _pct(no_email_val, te_val),
+                "marketable_pct": _pct(mm_val, te_val),
+                "note": filters.get("static_note") or static_baseline.get("note") or "",
+            }
+        baseline_history = Baseline.get_history_rows(limit=50)
+
         return {
             "total_program_contacts": rec.get("total_program_contacts", 0),
             "eligible_contacts": eligible,
@@ -713,6 +743,55 @@ class DripReportingDashboard(models.AbstractModel):
             "unique_excluded_in_mailings": rep.get("unique_excluded_emails", 0),
             "unengaged_or_not_targeted": max(marketable - traced_emails, 0),
             "registered_outside_eligibility_base": rep.get("registered_outside_eligibility_base", 0),
+            "static_baseline": static_baseline,
+            "baseline_history": baseline_history,
+        }
+
+    @api.model
+    def save_static_group_baseline(self, total_eligible, marketable_members, report_month="", note=""):
+        """Insert a new static group eligibility snapshot and preserve prior history."""
+        try:
+            te = int(total_eligible or 0)
+            mm = int(marketable_members or 0)
+        except (TypeError, ValueError) as exc:
+            raise UserError(_("Total Eligible and Marketable Members must be valid whole numbers.")) from exc
+        if te < 0 or mm < 0:
+            raise UserError(_("Counts cannot be negative."))
+        if mm > te:
+            raise UserError(_("Marketable Members (%s) cannot exceed Total Eligible Members (%s).", mm, te))
+
+        Baseline = self.env["drip.reporting.group.baseline"].sudo()
+        rec = Baseline.create({
+            "report_month": (report_month or "").strip() or False,
+            "total_eligible": te,
+            "marketable_members": mm,
+            "note": (note or "").strip() or False,
+        })
+        month_key = rec.report_month or None
+        return {
+            "created_id": rec.id,
+            "active": Baseline.get_active_baseline(month_key),
+            "history": Baseline.get_history_rows(limit=50),
+        }
+
+    @api.model
+    def restore_static_group_baseline(self, baseline_id, target_month=""):
+        """Append a new active snapshot copied from an existing historical entry."""
+        Baseline = self.env["drip.reporting.group.baseline"].sudo()
+        src = Baseline.browse(int(baseline_id))
+        if not src.exists():
+            raise UserError(_("The selected history entry was not found."))
+        month_val = (target_month or "").strip() or src.report_month or False
+        rec = Baseline.create({
+            "report_month": month_val,
+            "total_eligible": src.total_eligible,
+            "marketable_members": src.marketable_members,
+            "note": _("Restored from snapshot #%s (%s)", src.id, src.note or "no note"),
+        })
+        return {
+            "created_id": rec.id,
+            "active": Baseline.get_active_baseline(rec.report_month or None),
+            "history": Baseline.get_history_rows(limit=50),
         }
 
     @api.model

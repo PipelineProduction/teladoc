@@ -869,3 +869,58 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         act = wiz.action_generate_xlsx()
         self.assertEqual(act["type"], "ir.actions.act_url")
         self.assertIn("/web/content/", act["url"])
+
+    def test_static_group_baseline_history_and_campaigns_chart(self):
+        Report = self.env["drip.reporting.dashboard"]
+        Wizard = self.env["drip.monthly.report.wizard"]
+
+        # Reject invalid counts where marketable > total_eligible
+        with self.assertRaises(UserError):
+            Report.save_static_group_baseline(100, 150, report_month="2026-09", note="invalid")
+
+        # Save initial snapshot and then update twice: every save preserves a history row
+        res1 = Report.save_static_group_baseline(34150, 6160, report_month="2026-09", note="Aetna initial roster")
+        res2 = Report.save_static_group_baseline(35000, 7000, report_month="2026-09", note="Aetna revised roster")
+        self.assertEqual(res2["active"]["total_eligible"], 35000)
+        self.assertEqual(res2["active"]["marketable_members"], 7000)
+        self.assertEqual(res2["active"]["no_email_or_duplicate"], 28000)
+        self.assertAlmostEqual(res2["active"]["no_email_or_duplicate_pct"], 80.0, places=2)
+        self.assertEqual(len(res2["history"]), 2)
+        self.assertEqual([h["id"] for h in res2["history"]], [res2["created_id"], res1["created_id"]])
+
+        # Reuse earlier snapshot -> appends a 3rd history record without deleting prior ones
+        res3 = Report.restore_static_group_baseline(res1["created_id"], target_month="2026-09")
+        self.assertEqual(res3["active"]["total_eligible"], 34150)
+        self.assertEqual(res3["active"]["marketable_members"], 6160)
+        self.assertEqual(res3["active"]["no_email_or_duplicate"], 27990)
+        self.assertAlmostEqual(res3["active"]["no_email_or_duplicate_pct"], 81.96, places=2)
+        self.assertEqual(len(res3["history"]), 3)
+
+        # Dashboard and Report 2 Excel export expose baseline, history, and embedded pie chart
+        dash = Report.get_dashboard_data({"date_preset": "month", "report_month": "2026-09", "report_scope": "campaigns_report"})
+        elig = dash["eligibility_reconciliation"]
+        self.assertEqual(elig["static_baseline"]["total_eligible"], 34150)
+        self.assertEqual(len(elig["baseline_history"]), 3)
+
+        xlsx_res = Report.export_monthly_xlsx("campaigns", {"date_preset": "month", "report_month": "2026-09"})
+        raw = base64.b64decode(xlsx_res["content_b64"])
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            names = zf.namelist()
+            wb_xml = zf.read("xl/workbook.xml").decode("utf-8")
+            self.assertIn("GroupDataHistory", wb_xml)
+            self.assertTrue(any(n.startswith("xl/charts/chart") for n in names))
+
+        # Wizard with save_baseline_to_history=True logs a 4th snapshot
+        wiz = Wizard.create({
+            "report_type": "campaigns",
+            "period_mode": "month",
+            "report_month": "2026-09",
+            "static_total_eligible": 36000,
+            "static_marketable_members": 9000,
+            "static_note": "Wizard update",
+            "save_baseline_to_history": True,
+        })
+        wiz.action_generate_xlsx()
+        hist_after = self.env["drip.reporting.group.baseline"].sudo().get_history_rows(limit=10)
+        self.assertEqual(len(hist_after), 4)
+        self.assertEqual(hist_after[0]["total_eligible"], 36000)

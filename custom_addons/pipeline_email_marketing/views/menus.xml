@@ -89,6 +89,12 @@
               action="action_drip_robot_click_rule"
               sequence="50"/>
 
+    <menuitem id="menu_drip_group_baseline"
+              name="Static Group Data History"
+              parent="menu_drip_reporting_category"
+              action="action_drip_reporting_group_baseline"
+              sequence="55"/>
+
     <menuitem id="menu_drip_config_category"
               name="Configuration"
               parent="menu_drip_process_root"
