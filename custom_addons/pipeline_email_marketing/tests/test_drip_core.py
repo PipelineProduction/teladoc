@@ -990,3 +990,23 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         self.assertEqual(ag.step_ids[0].internal_email_name, "vHealth - Launch #1 (2025)")
         self.assertEqual(ag.step_ids[0].email_subject_override, "We invite you to register with vHealth today")
+
+        # Outgoing subject resolution applies Email Subject Mappings before sending
+        m_template = Mailing.create({
+            "subject": "vHealth - Launch #2 (2025)",
+            "is_template": True,
+        })
+        eff_int, eff_subj = m_template._resolve_mapped_subject_and_internal()
+        self.assertEqual(eff_int, "vHealth - Launch #2 (2025)")
+        self.assertEqual(eff_subj, "Free vHealth cover for you and the family")
+
+        # Schedule dispatch creates the sent mailing with mapped outgoing subject & preserved internal name
+        sched = self.env["drip.action.group.schedule"].create({
+            "name": "Launch Mapping Dispatch Test",
+            "action_group_id": ag.id,
+            "mailing_list_id": ml.id,
+        })
+        mailing_created = sched._create_and_send_mailing(1, m_template)
+        if mailing_created:
+            self.assertEqual(mailing_created.subject, "Free vHealth cover for you and the family")
+            self.assertEqual(mailing_created.drip_internal_name, "vHealth - Launch #2 (2025)")

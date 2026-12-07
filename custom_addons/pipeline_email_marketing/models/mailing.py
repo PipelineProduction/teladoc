@@ -421,8 +421,45 @@ class MailingMailing(models.Model):
     )
     drip_display_subject = fields.Char(
         string="Report Email Subject Override",
-        help="Optional display subject override for reporting & Excel exports. Leave blank to use Email Subject Mapping rules or mailing subject.",
+        help="Optional subject override applied to outgoing emails and reporting & Excel exports. Leave blank to use Email Subject Mapping rules or mailing subject.",
     )
+
+    def _resolve_mapped_subject_and_internal(self, step=None, schedule_name=""):
+        """Resolve (internal_email_name, outgoing_email_subject) using step, mailing, and mapping rules."""
+        self.ensure_one()
+        resolve_subject = self.env["drip.reporting.subject.mapping"].build_resolver()
+        sched_name = schedule_name or (self.drip_action_group_schedule_id.name if self.drip_action_group_schedule_id else "")
+        step_subject = (step.email_subject_override or "").strip() if step else ""
+        step_internal = (step.internal_email_name or "").strip() if step else ""
+        mapped_internal, mapped_subject = resolve_subject(
+            raw_subject=self.subject,
+            schedule_name=sched_name,
+            mailing_internal_name=step_internal or self.drip_internal_name,
+            mailing_display_subject=step_subject or self.drip_display_subject,
+        )
+        final_subject = step_subject or (self.drip_display_subject or "").strip() or mapped_subject or self.subject
+        final_internal = (
+            step_internal
+            or (self.drip_internal_name or "").strip()
+            or mapped_internal
+            or (self.subject if final_subject and final_subject != self.subject else "")
+        )
+        return final_internal, final_subject
+
+    def _action_send_mail(self, res_ids=None):
+        if not getattr(self.env.cr, "readonly", False):
+            for mailing in self:
+                if mailing.is_template:
+                    continue
+                resolved_internal, resolved_subject = mailing._resolve_mapped_subject_and_internal()
+                updates = {}
+                if resolved_subject and resolved_subject != (mailing.subject or ""):
+                    updates["subject"] = resolved_subject
+                if resolved_internal and resolved_internal != (mailing.drip_internal_name or ""):
+                    updates["drip_internal_name"] = resolved_internal
+                if updates:
+                    mailing.write(updates)
+        return super()._action_send_mail(res_ids=res_ids)
 
     def _get_recipients_domain(self):
         domain = super()._get_recipients_domain()
@@ -501,3 +538,17 @@ class MailingMailing(models.Model):
                 "sticky": False,
             },
         }
+
+
+class MailingMailingTestSubjectMixin(models.TransientModel):
+    _inherit = "mailing.mailing.test"
+
+    def _compute_mailing_preview(self):
+        super()._compute_mailing_preview()
+        for record in self:
+            mailing = record.mass_mailing_id
+            if not mailing:
+                continue
+            _, resolved_subject = mailing._resolve_mapped_subject_and_internal()
+            if resolved_subject and resolved_subject != (mailing.subject or "") and "{{" not in resolved_subject and "<t" not in resolved_subject:
+                record.subject = resolved_subject

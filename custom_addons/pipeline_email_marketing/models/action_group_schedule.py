@@ -328,10 +328,11 @@ class DripActionGroupSchedule(models.Model):
             elif self.action_group_id and self.action_group_id.report_category:
                 inferred_cat = self.action_group_id.report_category
 
-        step_subject = (step.email_subject_override or "").strip() if step else ""
-        step_internal = (step.internal_email_name or "").strip() if step else ""
-        effective_subject = step_subject or template.subject
-        effective_internal = step_internal or template.drip_internal_name or (template.subject if step_subject else False)
+        effective_internal, effective_subject = template._resolve_mapped_subject_and_internal(
+            step=step,
+            schedule_name=self.name or "",
+        )
+        effective_subject = effective_subject or template.subject
 
         mailing_vals = {
             "subject": effective_subject,
@@ -344,7 +345,7 @@ class DripActionGroupSchedule(models.Model):
             "drip_step_number": cycle_number,
             "drip_report_category": template.drip_report_category or inferred_cat or "other",
             "drip_audience_tag": template.drip_audience_tag or (self.action_group_id and self.action_group_id.audience_tag) or False,
-            "drip_internal_name": effective_internal,
+            "drip_internal_name": effective_internal or False,
             "drip_display_subject": template.drip_display_subject or False,
             "schedule_type": "now",
             "schedule_date": False,
