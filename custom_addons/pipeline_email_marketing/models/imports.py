@@ -241,8 +241,9 @@ class DripEligibilityImport(models.Model):
                             added_rule_lists = ListRule._sync_contact_membership(contact)
                             target_lists |= added_rule_lists
 
-                        if is_unsub and hasattr(contact, "subscription_list_ids"):
-                            contact.subscription_list_ids.filtered(lambda s: s.list_id in target_lists).write({"opt_out": True})
+                        subs = getattr(contact, "subscription_ids", None) or getattr(contact, "subscription_list_ids", None)
+                        if is_unsub and subs:
+                            subs.filtered(lambda s: s.list_id in target_lists).write({"opt_out": True})
                     processed += 1
                 except Exception as exc:
                     errors.append("Row %s: %s" % (index, exc))

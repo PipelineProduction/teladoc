@@ -1,3 +1,4 @@
+import base64
 from datetime import date
 from odoo import api, fields, models, _
 from odoo.exceptions import UserError
@@ -103,7 +104,7 @@ class DripMonthlyReportWizard(models.TransientModel):
         attachment = self.env["ir.attachment"].sudo().create({
             "name": res["filename"],
             "type": "binary",
-            "datas": res["content_b64"],
+            "raw": base64.b64decode(res["content_b64"]),
             "mimetype": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "res_model": self._name,
             "res_id": self.id,

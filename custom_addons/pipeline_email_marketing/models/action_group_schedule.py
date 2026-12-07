@@ -159,6 +159,16 @@ class DripActionGroupSchedule(models.Model):
         return True
 
     def _is_in_test_mode(self):
+        cr = self.env.cr
+        commit_fn = getattr(cr, "commit", None)
+        if getattr(commit_fn, "__name__", "") == "forbidden" or cr.__class__.__name__ == "TestCursor":
+            return True
+        try:
+            from odoo.tools import config
+            if config.get("test_enable"):
+                return True
+        except Exception:
+            pass
         return bool(
             (hasattr(self.env.registry, "in_test_mode") and self.env.registry.in_test_mode())
             or getattr(threading.current_thread(), "testing", False)

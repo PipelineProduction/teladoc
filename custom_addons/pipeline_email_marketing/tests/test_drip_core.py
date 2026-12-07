@@ -70,7 +70,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         })
         # Mark Alice opted out on reg_list to ensure rebuild preserves subscription opt_out
         c1.write({"list_ids": [(4, reg_list.id)]})
-        c1.subscription_list_ids.filtered(lambda s: s.list_id == reg_list).write({"opt_out": True})
+        c1.subscription_ids.filtered(lambda s: s.list_id == reg_list).write({"opt_out": True})
 
         r_reg = Rule.create({
             "name": "Registered Rule",
@@ -92,7 +92,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertNotIn(c2.id, reg_list.contact_ids.ids)
         self.assertNotIn(stale.id, reg_list.contact_ids.ids)
         self.assertIn(c1.id, seg_a_list.contact_ids.ids)
-        self.assertTrue(c1.subscription_list_ids.filtered(lambda s: s.list_id == reg_list).opt_out)
+        self.assertTrue(c1.subscription_ids.filtered(lambda s: s.list_id == reg_list).opt_out)
 
     def test_imports_product_mapping_and_removal(self):
         Product = self.env["drip.product.mapping"]
@@ -118,7 +118,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         elig_csv = "email,first_name,last_name,language,product_code\nuser1@clientc.com,Cara,Lopez,spanish,client-gold-01\n"
         elig_batch = self.env["drip.eligibility.import"].create({
             "name": "Week 1 Eligibility",
-            "import_file": base64.b64encode(elig_csv.encode("utf-8")),
+            "import_file": base64.b64encode(elig_csv.encode("utf-8")).decode("ascii"),
             "list_name_pattern": "Launch Cohort {launch_date}",
         })
         elig_batch.action_process_import()
@@ -132,7 +132,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         reg_csv = "Client email,Product Code,Client Name,Client Surname,Client Created Date\nuser1@clientc.com,client-gold-01,Cara,Lopez,2026-11-30\n"
         reg_batch = self.env["drip.registration.import"].create({
             "name": "Week 1 Registration",
-            "import_file": base64.b64encode(reg_csv.encode("utf-8")),
+            "import_file": base64.b64encode(reg_csv.encode("utf-8")).decode("ascii"),
             "push_to_gsheet": False,
         })
         reg_batch.action_process_import()
@@ -143,7 +143,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         rem_csv = "Email,Member Status\nuser1@clientc.com,Remove\n"
         rem_batch = self.env["drip.member.removal"].create({
             "name": "Removal Test",
-            "import_file": base64.b64encode(rem_csv.encode("utf-8")),
+            "import_file": base64.b64encode(rem_csv.encode("utf-8")).decode("ascii"),
             "removal_mode": "soft_status",
         })
         rem_batch.action_process_removal()
@@ -303,7 +303,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         )
         batch1 = self.env["drip.eligibility.import"].create({
             "name": "Legacy Compat Batch 1",
-            "import_file": base64.b64encode(csv1.encode("utf-8")),
+            "import_file": base64.b64encode(csv1.encode("utf-8")).decode("ascii"),
         })
         batch1.action_process_import()
         c = Contact.search([("email", "=", "member_a@clienta.com")], limit=1)
@@ -317,7 +317,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         csv2 = "Email,x_studio_cohort_group\nmember_a@clienta.com,TH + MH\n"
         batch2 = self.env["drip.eligibility.import"].create({
             "name": "Legacy Compat Batch 2",
-            "import_file": base64.b64encode(csv2.encode("utf-8")),
+            "import_file": base64.b64encode(csv2.encode("utf-8")).decode("ascii"),
         })
         batch2.action_process_import()
         self.assertNotIn(list_th.id, c.list_ids.ids)
@@ -327,7 +327,7 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         rem_csv = "Email,AETNA Member Status\nmember_a@clienta.com,Remove\n"
         rem = self.env["drip.member.removal"].create({
             "name": "Legacy Removal Alias",
-            "import_file": base64.b64encode(rem_csv.encode("utf-8")),
+            "import_file": base64.b64encode(rem_csv.encode("utf-8")).decode("ascii"),
             "removal_mode": "soft_status",
         })
         rem.action_process_removal()
@@ -336,17 +336,18 @@ class TestPipelineEmailMarketingCore(TransactionCase):
 
     def test_cleanup_orphaned_legacy_views_deactivates_broken_undefined_view(self):
         base_tree = self.env.ref("mass_mailing.mailing_contact_view_tree")
-        broken_view = self.env["ir.ui.view"].create({
-            "name": "studio.broken.legacy.contact.tree",
-            "model": "mailing.contact",
-            "inherit_id": base_tree.id,
-            "arch_db": (
-                '<xpath expr="//field[@name=\'email\']" position="after">'
-                '<field name="x_studio_nonexistent_removed_field"/>'
-                "</xpath>"
-            ),
-            "active": True,
-        })
+        with patch.object(type(self.env["ir.ui.view"]), "_check_xml", lambda _s: None):
+            broken_view = self.env["ir.ui.view"].create({
+                "name": "studio.broken.legacy.contact.tree",
+                "model": "mailing.contact",
+                "inherit_id": base_tree.id,
+                "arch_db": (
+                    '<xpath expr="//field[@name=\'email\']" position="after">'
+                    '<field name="x_studio_nonexistent_removed_field"/>'
+                    "</xpath>"
+                ),
+                "active": True,
+            })
         disabled = self.env["drip.setup.wizard"]._cleanup_orphaned_legacy_views()
         self.assertGreaterEqual(disabled, 1)
         self.assertFalse(broken_view.active)
