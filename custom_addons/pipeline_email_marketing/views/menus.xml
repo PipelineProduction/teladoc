@@ -101,6 +101,12 @@
               action="action_drip_reporting_group_baseline"
               sequence="55"/>
 
+    <menuitem id="menu_drip_ses_event_log"
+              name="AWS SES Event Logs"
+              parent="menu_drip_reporting_category"
+              action="action_drip_ses_event_log"
+              sequence="60"/>
+
     <menuitem id="menu_drip_config_category"
               name="Configuration"
               parent="menu_drip_process_root"
@@ -147,4 +153,10 @@
               parent="menu_drip_config_category"
               action="action_drip_setup_wizard"
               sequence="50"/>
+
+    <menuitem id="menu_drip_ses_settings"
+              name="AWS SES Webhook Setup"
+              parent="menu_drip_config_category"
+              action="action_drip_ses_settings_wizard"
+              sequence="55"/>
 </odoo>

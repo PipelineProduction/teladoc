@@ -569,6 +569,7 @@ class DripReportingExcel(models.AbstractModel):
             "Unique Opens", "Bot-Only Opens", "Unique Clickers", "Total Human Clicks", "Robot Clicks",
             "Non-CTA Clicks", "Clicked & Reg", "Clicked & Non-Reg", "Clicked & Unclassified",
             "Unsubscribes", "Hard Bounce", "Soft Bounce", "Total Bounce", "Failed / Cancelled",
+            "SES Confirmed Delivered", "SES Complaints",
         ]
         self._write_table_headers(ws, 0, headers, fmt["header"])
         for r_idx, m in enumerate(mailing_rows, start=1):
@@ -599,7 +600,9 @@ class DripReportingExcel(models.AbstractModel):
             ws.write_number(r_idx, 24, m["soft_bounced"], fmt["int"])
             ws.write_number(r_idx, 25, m["bounced"], fmt["int"])
             ws.write_number(r_idx, 26, m["failed"], fmt["int"])
-        self._fit_columns(ws, [10, 18, 16, 26, 34, 24, 24, 8, 10, 19, 10, 12, 11, 13, 13, 14, 15, 12, 12, 13, 14, 15, 12, 12, 12, 12, 14])
+            ws.write_number(r_idx, 27, m.get("ses_confirmed_delivered", 0), fmt["int"])
+            ws.write_number(r_idx, 28, m.get("ses_complaints", 0), fmt["int"])
+        self._fit_columns(ws, [10, 18, 16, 26, 34, 24, 24, 8, 10, 19, 10, 12, 11, 13, 13, 14, 15, 12, 12, 13, 14, 15, 12, 12, 12, 12, 14, 18, 14])
 
     @api.model
     def generate_monthly_xlsx(self, report_type="launch_emails", filters=None):

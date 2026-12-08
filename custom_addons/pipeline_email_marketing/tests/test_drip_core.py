@@ -1010,3 +1010,148 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         if mailing_created:
             self.assertEqual(mailing_created.subject, "Free vHealth cover for you and the family")
             self.assertEqual(mailing_created.drip_internal_name, "vHealth - Launch #2 (2025)")
+
+    def test_aws_ses_sns_webhook_signature_delivery_bounce_complaint(self):
+        import json
+        from datetime import datetime, timedelta, timezone
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+        from cryptography.x509.oid import NameOID
+        from ..controllers.ses_sns import verify_sns_signature
+
+        Contact = self.env["mailing.contact"]
+        MList = self.env["mailing.list"]
+        Mailing = self.env["mailing.mailing"]
+        Trace = self.env["mailing.trace"]
+        SesLog = self.env["drip.ses.event.log"]
+        Report = self.env["drip.reporting.dashboard"]
+
+        ml = MList.create({"name": "SES Webhook List"})
+        c_deliv = Contact.create({"name": "SES Deliv", "email": "ses.deliv@example.com", "subscription_ids": [(0, 0, {"list_id": ml.id})]})
+        c_hard = Contact.create({"name": "SES Hard", "email": "ses.hard@example.com", "subscription_ids": [(0, 0, {"list_id": ml.id})]})
+        c_soft = Contact.create({"name": "SES Soft", "email": "ses.soft@example.com", "subscription_ids": [(0, 0, {"list_id": ml.id})]})
+        c_comp = Contact.create({"name": "SES Comp", "email": "ses.comp@example.com", "subscription_ids": [(0, 0, {"list_id": ml.id})]})
+
+        m = Mailing.create({"subject": "SES Tracking Campaign", "is_template": False, "state": "done", "sent_date": fields.Datetime.now(), "contact_list_ids": [(6, 0, [ml.id])]})
+        t_deliv = Trace.create({"mass_mailing_id": m.id, "model": "mailing.contact", "res_id": c_deliv.id, "email": c_deliv.email, "trace_status": "pending"})
+        t_hard = Trace.create({"mass_mailing_id": m.id, "model": "mailing.contact", "res_id": c_hard.id, "email": c_hard.email, "trace_status": "sent"})
+        t_soft = Trace.create({"mass_mailing_id": m.id, "model": "mailing.contact", "res_id": c_soft.id, "email": c_soft.email, "trace_status": "sent"})
+        t_comp = Trace.create({"mass_mailing_id": m.id, "model": "mailing.contact", "res_id": c_comp.id, "email": c_comp.email, "trace_status": "sent"})
+
+        # 1. Verify real X.509 RSA signature verification (Version 2 / SHA-256)
+        priv = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        now_utc = datetime.now(timezone.utc)
+        subj = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "sns.eu-west-1.amazonaws.com")])
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(subj)
+            .issuer_name(subj)
+            .public_key(priv.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now_utc - timedelta(days=1))
+            .not_valid_after(now_utc + timedelta(days=30))
+            .sign(priv, hashes.SHA256())
+        )
+        msg_body = json.dumps({
+            "eventType": "Delivery",
+            "mail": {
+                "timestamp": "2026-12-08T10:00:00.000Z",
+                "messageId": "ses-msg-deliv-1",
+                "destination": [c_deliv.email],
+                "headers": [{"name": "X-Odoo-Trace-ID", "value": str(t_deliv.id)}],
+            },
+            "delivery": {
+                "timestamp": "2026-12-08T10:00:05.000Z",
+                "recipients": [c_deliv.email],
+                "smtpResponse": "250 2.0.0 OK",
+            },
+        })
+        envelope = {
+            "Type": "Notification",
+            "MessageId": "sns-uuid-1",
+            "TopicArn": "arn:aws:sns:eu-west-1:123456789012:ses-events",
+            "Timestamp": "2026-12-08T10:00:06.000Z",
+            "Message": msg_body,
+            "SignatureVersion": "2",
+            "SigningCertURL": "https://sns.eu-west-1.amazonaws.com/SimpleNotificationService-test.pem",
+        }
+        canonical = "".join(f"{k}\n{envelope[k]}\n" for k in ("Message", "MessageId", "Timestamp", "TopicArn", "Type"))
+        envelope["Signature"] = base64.b64encode(
+            priv.sign(canonical.encode("utf-8"), padding.PKCS1v15(), hashes.SHA256())
+        ).decode("ascii")
+        self.assertTrue(verify_sns_signature(envelope, cert_fetcher=lambda _u: cert))
+
+        # Process Delivery event + verify idempotent duplicate handling
+        res_deliv = SesLog.process_sns_envelope(envelope)
+        self.assertEqual(res_deliv["traces_updated"], 1)
+        self.assertEqual(t_deliv.trace_status, "sent")
+        self.assertEqual(t_deliv.ses_delivery_status, "delivered")
+        res_dup = SesLog.process_sns_envelope(envelope)
+        self.assertEqual(res_dup["events_logged"], 0)
+
+        # 2. Permanent Hard Bounce -> marks hard_bounce + blacklists email
+        SesLog.process_sns_envelope({
+            "Type": "Notification",
+            "MessageId": "sns-uuid-2",
+            "TopicArn": envelope["TopicArn"],
+            "Message": json.dumps({
+                "eventType": "Bounce",
+                "mail": {"messageId": "ses-msg-hard-1", "destination": [c_hard.email], "headers": [{"name": "X-Odoo-Trace-ID", "value": str(t_hard.id)}]},
+                "bounce": {
+                    "bounceType": "Permanent",
+                    "bounceSubType": "NoEmail",
+                    "timestamp": "2026-12-08T10:01:00.000Z",
+                    "bouncedRecipients": [{"emailAddress": c_hard.email, "status": "5.1.1", "diagnosticCode": "smtp; 550 5.1.1 User unknown"}],
+                },
+            }),
+        })
+        self.assertEqual(t_hard.trace_status, "bounce")
+        self.assertEqual(t_hard.ses_delivery_status, "hard_bounce")
+        self.assertEqual(t_hard.ses_bounce_type, "Permanent")
+        self.assertTrue(self.env["mail.blacklist"].sudo().search([("email", "=ilike", c_hard.email), ("active", "=", True)]))
+
+        # 3. Transient Soft Bounce -> marks soft_bounce without blacklisting
+        SesLog.process_sns_envelope({
+            "Type": "Notification",
+            "MessageId": "sns-uuid-3",
+            "TopicArn": envelope["TopicArn"],
+            "Message": json.dumps({
+                "eventType": "Bounce",
+                "mail": {"messageId": "ses-msg-soft-1", "destination": [c_soft.email], "headers": [{"name": "X-Odoo-Trace-ID", "value": str(t_soft.id)}]},
+                "bounce": {
+                    "bounceType": "Transient",
+                    "bounceSubType": "MailboxFull",
+                    "timestamp": "2026-12-08T10:02:00.000Z",
+                    "bouncedRecipients": [{"emailAddress": c_soft.email, "status": "4.2.2", "diagnosticCode": "Mailbox full"}],
+                },
+            }),
+        })
+        self.assertEqual(t_soft.ses_delivery_status, "soft_bounce")
+        self.assertFalse(self.env["mail.blacklist"].sudo().search([("email", "=ilike", c_soft.email), ("active", "=", True)]))
+
+        # 4. Spam Complaint -> marks complaint + opts out subscription & blacklists
+        SesLog.process_sns_envelope({
+            "Type": "Notification",
+            "MessageId": "sns-uuid-4",
+            "TopicArn": envelope["TopicArn"],
+            "Message": json.dumps({
+                "eventType": "Complaint",
+                "mail": {"messageId": "ses-msg-comp-1", "destination": [c_comp.email], "headers": [{"name": "X-Odoo-Trace-ID", "value": str(t_comp.id)}]},
+                "complaint": {
+                    "complaintFeedbackType": "abuse",
+                    "timestamp": "2026-12-08T10:03:00.000Z",
+                    "complainedRecipients": [{"emailAddress": c_comp.email}],
+                },
+            }),
+        })
+        self.assertEqual(t_comp.ses_delivery_status, "complaint")
+        self.assertTrue(c_comp.subscription_ids.filtered(lambda s: s.list_id == ml).opt_out)
+
+        # 5. Reporting KPIs accurately reflect SES delivery, hard/soft bounces, and complaints
+        dash = Report.get_dashboard_data({"date_preset": "all_time", "campaign_id": m.campaign_id.id if m.campaign_id else "", "mailing_list_id": ml.id})
+        k = dash["kpis"]
+        self.assertEqual(k["ses_confirmed_delivered"], 1)
+        self.assertEqual(k["hard_bounced"], 1)
+        self.assertEqual(k["soft_bounced"], 1)
+        self.assertEqual(k["ses_complaints"], 1)

@@ -203,7 +203,8 @@
                             <div class="card o_drip_kpi_card h-100 p-3">
                                 <div class="text-muted small">Delivered</div>
                                 <div class="fs-3 fw-bold"><t t-esc="this.state.dashboard.kpis.delivered"/> <span class="fs-6 text-muted">(<t t-esc="this.state.dashboard.kpis.delivery_rate"/>%)</span></div>
-                                <small t-att-class="this.deltaClass(this.state.dashboard.deltas.delivery_rate)">rate vs prev: <t t-esc="this.formatDelta(this.state.dashboard.deltas.delivery_rate)"/></small>
+                                <small t-att-class="this.deltaClass(this.state.dashboard.deltas.delivery_rate)">vs prev: <t t-esc="this.formatDelta(this.state.dashboard.deltas.delivery_rate)"/></small>
+                                <small class="text-muted">SES Confirmed: <t t-esc="this.state.dashboard.kpis.ses_confirmed_delivered || 0"/></small>
                             </div>
                         </div>
                         <div class="col-6 col-md-3 col-xl-2">
@@ -224,7 +225,7 @@
                             <div class="card o_drip_kpi_card h-100 p-3">
                                 <div class="text-muted small">Bounced (Hard/Soft) &amp; Unsub</div>
                                 <div class="fs-3 fw-bold text-danger"><t t-esc="this.state.dashboard.kpis.bounced"/> / <t t-esc="this.state.dashboard.kpis.unsubscribed"/></div>
-                                <small class="text-muted">Hard: <t t-esc="this.state.dashboard.kpis.hard_bounced"/> | Soft: <t t-esc="this.state.dashboard.kpis.soft_bounced"/> | Unsub: <t t-esc="this.state.dashboard.kpis.unsubscribe_rate"/>%</small>
+                                <small class="text-muted">Hard: <t t-esc="this.state.dashboard.kpis.hard_bounced"/> | Soft: <t t-esc="this.state.dashboard.kpis.soft_bounced"/> | Complaints: <t t-esc="this.state.dashboard.kpis.ses_complaints || 0"/> | Unsub: <t t-esc="this.state.dashboard.kpis.unsubscribe_rate"/>%</small>
                             </div>
                         </div>
                         <div class="col-6 col-md-3 col-xl-2">
@@ -707,7 +708,7 @@
                                             <td><t t-esc="r.sent_datetime"/></td>
                                             <td><t t-esc="r.open_datetime || '-'"/></td>
                                             <td><t t-esc="r.links_click_datetime || '-'"/> (<t t-esc="r.human_clicks"/>/<t t-esc="r.robot_clicks"/>)</td>
-                                            <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span></td>
+                                            <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span> <span t-if="r.ses_delivery_status" class="badge text-bg-info"><t t-esc="r.ses_delivery_status"/></span></td>
                                             <td><t t-esc="r.registration_status"/></td>
                                         </tr>
                                     </t>

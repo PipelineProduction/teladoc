@@ -54,10 +54,18 @@ def effective_reg_status_sql(mc="mc"):
 
 
 def effective_bounce_type_sql(mt="mt"):
-    """Split bounced traces cleanly into 'hard' and 'soft' so hard + soft == total bounces."""
+    """Split bounced traces cleanly into 'hard' and 'soft' using SES bounceType first, then SMTP/blacklist."""
     return f"""
         CASE
-            WHEN {mt}.trace_status != 'bounce' THEN NULL
+            WHEN {mt}.trace_status != 'bounce'
+             AND COALESCE({mt}.ses_delivery_status, '') NOT IN ('hard_bounce', 'soft_bounce')
+                THEN NULL
+            WHEN {mt}.ses_delivery_status = 'hard_bounce'
+              OR LOWER(COALESCE({mt}.ses_bounce_type, '')) = 'permanent'
+                THEN 'hard'
+            WHEN {mt}.ses_delivery_status = 'soft_bounce'
+              OR LOWER(COALESCE({mt}.ses_bounce_type, '')) IN ('transient', 'undetermined')
+                THEN 'soft'
             WHEN LOWER(COALESCE({mt}.failure_reason, '')) ~ '(550|551|552|553|554|5\\.1\\.1|5\\.1\\.2|5\\.0\\.0|user unknown|no such user|unknown user|does not exist|mailbox unavailable|invalid address|recipient rejected|permanent|hard bounce)'
               OR EXISTS (
                   SELECT 1 FROM mail_blacklist mb
@@ -118,6 +126,7 @@ class DripMailingTraceReport(models.Model):
         readonly=True,
     )
     failure_type = fields.Char(string="Failure Type", readonly=True)
+    ses_delivery_status = fields.Char(string="SES Delivery Status", readonly=True)
     bounce_type = fields.Selection(
         [("hard", "Hard Bounce"), ("soft", "Soft Bounce")],
         string="Bounce Type",
@@ -138,6 +147,8 @@ class DripMailingTraceReport(models.Model):
     robot_click_count = fields.Integer(string="Robot Click Events", readonly=True)
     human_click_count = fields.Integer(string="Human Click Events", readonly=True)
     replied_count = fields.Integer(string="Replied", readonly=True)
+    ses_confirmed_count = fields.Integer(string="SES Confirmed Delivered", readonly=True)
+    ses_complaint_count = fields.Integer(string="SES Spam Complaints", readonly=True)
     bounced_count = fields.Integer(string="Bounced", readonly=True)
     hard_bounced_count = fields.Integer(string="Hard Bounced", readonly=True)
     soft_bounced_count = fields.Integer(string="Soft Bounced", readonly=True)
@@ -236,6 +247,7 @@ class DripMailingTraceReport(models.Model):
                     mc.x_studio_registration_date AS registration_date,
                     mt.trace_status AS trace_status,
                     mt.failure_type AS failure_type,
+                    mt.ses_delivery_status AS ses_delivery_status,
                     ({bounce_sql}) AS bounce_type,
                     COALESCE(mt.sent_datetime, mm.sent_date, mt.create_date) AS event_date,
                     mt.sent_datetime AS sent_datetime,
@@ -262,6 +274,8 @@ class DripMailingTraceReport(models.Model):
                         ELSE 0
                     END AS human_click_count,
                     CASE WHEN mt.reply_datetime IS NOT NULL OR mt.trace_status = 'reply' THEN 1 ELSE 0 END AS replied_count,
+                    CASE WHEN mt.ses_delivery_status = 'delivered' THEN 1 ELSE 0 END AS ses_confirmed_count,
+                    CASE WHEN mt.ses_delivery_status = 'complaint' THEN 1 ELSE 0 END AS ses_complaint_count,
                     CASE WHEN mt.trace_status = 'bounce' THEN 1 ELSE 0 END AS bounced_count,
                     CASE WHEN ({bounce_sql}) = 'hard' THEN 1 ELSE 0 END AS hard_bounced_count,
                     CASE WHEN ({bounce_sql}) = 'soft' THEN 1 ELSE 0 END AS soft_bounced_count,

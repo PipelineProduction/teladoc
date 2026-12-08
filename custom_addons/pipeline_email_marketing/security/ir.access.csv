@@ -65,3 +65,8 @@ access_drip_group_baseline_mm_user,drip group baseline mm user,drip.reporting.gr
 access_drip_subject_mapping_user,drip subject mapping user,drip.reporting.subject.mapping,pipeline_email_marketing.group_drip_marketing_user,r,
 access_drip_subject_mapping_manager,drip subject mapping manager,drip.reporting.subject.mapping,pipeline_email_marketing.group_drip_marketing_manager,crud,
 access_drip_subject_mapping_mm_user,drip subject mapping mm user,drip.reporting.subject.mapping,mass_mailing.group_mass_mailing_user,crud,
+access_drip_ses_event_log_user,drip ses event log user,drip.ses.event.log,pipeline_email_marketing.group_drip_marketing_user,r,
+access_drip_ses_event_log_manager,drip ses event log manager,drip.ses.event.log,pipeline_email_marketing.group_drip_marketing_manager,crud,
+access_drip_ses_event_log_mm_user,drip ses event log mm user,drip.ses.event.log,mass_mailing.group_mass_mailing_user,crud,
+access_drip_ses_settings_wizard_manager,drip ses settings wizard manager,drip.ses.settings.wizard,pipeline_email_marketing.group_drip_marketing_manager,crud,
+access_drip_ses_settings_wizard_mm_user,drip ses settings wizard mm user,drip.ses.settings.wizard,mass_mailing.group_mass_mailing_user,crud,
