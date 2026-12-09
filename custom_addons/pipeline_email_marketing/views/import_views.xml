@@ -118,4 +118,69 @@
         <field name="res_model">drip.registration.import</field>
         <field name="view_mode">list,form</field>
     </record>
+
+    <record id="view_drip_global_contact_import_list" model="ir.ui.view">
+        <field name="name">drip.global.contact.import.list</field>
+        <field name="model">drip.global.contact.import</field>
+        <field name="arch" type="xml">
+            <list string="Global Contact Imports">
+                <field name="name"/>
+                <field name="import_status"/>
+                <field name="total_records"/>
+                <field name="processed_records"/>
+                <field name="created_contacts"/>
+                <field name="updated_contacts"/>
+                <field name="blacklisted_count"/>
+                <field name="error_records"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_global_contact_import_form" model="ir.ui.view">
+        <field name="name">drip.global.contact.import.form</field>
+        <field name="model">drip.global.contact.import</field>
+        <field name="arch" type="xml">
+            <form string="Global Contact Import">
+                <header>
+                    <button name="action_process_import" type="object" string="Import Contacts" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="e.g. SharpSpring Full Contact Migration"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="CSV &amp; Suppression Controls">
+                            <field name="import_file" filename="import_filename"/>
+                            <field name="import_filename" invisible="1"/>
+                            <field name="blacklist_unsubscribed"/>
+                            <field name="blacklist_hard_bounced"/>
+                            <field name="create_missing_products"/>
+                            <field name="mark_program_contacts"/>
+                            <field name="apply_list_rules"/>
+                        </group>
+                        <group string="Progress">
+                            <field name="import_status"/>
+                            <field name="total_records"/>
+                            <field name="processed_records"/>
+                            <field name="created_contacts"/>
+                            <field name="updated_contacts"/>
+                            <field name="blacklisted_count"/>
+                            <field name="error_records"/>
+                        </group>
+                    </group>
+                    <field name="import_result"/>
+                    <field name="error_message"/>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_global_contact_import" model="ir.actions.act_window">
+        <field name="name">Global Contact Import (SharpSpring)</field>
+        <field name="res_model">drip.global.contact.import</field>
+        <field name="view_mode">list,form</field>
+    </record>
 </odoo>

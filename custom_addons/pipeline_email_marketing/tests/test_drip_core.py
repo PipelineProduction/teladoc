@@ -1155,3 +1155,51 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertEqual(k["hard_bounced"], 1)
         self.assertEqual(k["soft_bounced"], 1)
         self.assertEqual(k["ses_complaints"], 1)
+
+    def test_global_contact_import_sharpspring_csv_and_suppression(self):
+        Contact = self.env["mailing.contact"]
+        Product = self.env["drip.product.mapping"]
+        Blacklist = self.env["mail.blacklist"]
+        GlobalImp = self.env["drip.global.contact.import"]
+
+        prod = Product.create({"name": "Aetna Global Prod 007", "product_value": "aetna-prod-007", "cohort_name": "TH,PC"})
+
+        csv_body = (
+            "SharpSpring ID,Lead Score (with decay),Unsubscribe Reason(s),First Name,Last Name,Email,"
+            "Number of Bounces,Hard Bounced Email Address,Is Unsubscribed,Client,App - Registered,"
+            "App - UNIQUE Registered,DOB,Gender,Aetna Language,Aetna - Access Code,Registration Date,"
+            "Aetna Status Live?,Location US or Canada?,Launch Date,Member Effective Date,Products,Cohort Group\n"
+            "2000150823182338,21,,Oliver,Mitchell,oliver.ss@example.com,0,0,0,Aetna,Yes,Yes,1963-07-20,Female,English,FSBP,2026-12-02,1,1,2026-12-03,2026-08-22,aetna-prod-007,\"TH,PC\"\n"
+            "2000150740730882,6,Unsubscribed,Ethan,Thompson,unsub.ss@example.com,0,0,1,,,,1983-11-02,Male,Spanish,163210351,,0,0,2026-11-18,2026-05-03,,TH\n"
+            "2000150688389122,4,Invalid Email,Sophie,Bennett,bounce.ss@example.com,1,1,0,,,,,English,MAPLES2020,,0,0,2026-11-12,2026-11-24,,PC\n"
+        )
+        imp = GlobalImp.create({
+            "name": "SharpSpring Full Global CSV Test",
+            "import_file": base64.b64encode(csv_body.encode("utf-8")).decode("ascii"),
+            "import_filename": "Leads2026_12_09.csv",
+            "apply_list_rules": False,
+        })
+        imp.action_process_import()
+
+        self.assertEqual(imp.import_status, "completed")
+        self.assertEqual(imp.created_contacts, 3)
+        self.assertEqual(imp.blacklisted_count, 2)
+        self.assertEqual(imp.error_records, 0)
+
+        oliver = Contact.search([("email", "=", "oliver.ss@example.com")], limit=1)
+        self.assertTrue(oliver)
+        self.assertEqual(oliver.first_name, "Oliver")
+        self.assertEqual(oliver.x_studio_app_registered, "Yes")
+        self.assertTrue(oliver.x_studio_aetna_status_live)
+        self.assertIn(prod, oliver.x_studio_products_2)
+        self.assertFalse(oliver.list_ids)
+        self.assertFalse(Blacklist.search([("email", "=", "oliver.ss@example.com"), ("active", "=", True)]))
+
+        unsub = Contact.search([("email", "=", "unsub.ss@example.com")], limit=1)
+        self.assertEqual(unsub.x_studio_aetna_language, "Spanish")
+        self.assertTrue(unsub.is_blacklisted)
+        self.assertTrue(Blacklist.search([("email", "=", "unsub.ss@example.com"), ("active", "=", True)]))
+
+        bounced = Contact.search([("email", "=", "bounce.ss@example.com")], limit=1)
+        self.assertEqual(bounced.message_bounce, 1)
+        self.assertTrue(bounced.is_blacklisted)

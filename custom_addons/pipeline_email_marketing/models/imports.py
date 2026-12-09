@@ -440,3 +440,308 @@ class DripRegistrationImport(models.Model):
                 "import_result": summary,
             })
         return True
+
+
+def _bool_csv(value):
+    if not value:
+        return None
+    low = str(value).strip().lower()
+    if low in ("1", "true", "yes", "y", "on"):
+        return True
+    if low in ("0", "false", "no", "n", "off"):
+        return False
+    return None
+
+
+def _match_selection(Model, field_name, raw_val):
+    if not raw_val or field_name not in Model._fields:
+        return None
+    field = Model._fields[field_name]
+    selection = field.selection(Model) if callable(field.selection) else field.selection
+    target = str(raw_val).strip().lower()
+    for key, label in selection or []:
+        if str(key).strip().lower() == target or str(label).strip().lower() == target:
+            return key
+    return None
+
+
+class DripGlobalContactImport(models.Model):
+    _name = "drip.global.contact.import"
+    _description = "Global Contact Import (SharpSpring / Standard CSV)"
+    _inherit = ["mail.thread", "mail.activity.mixin"]
+    _order = "id desc"
+
+    name = fields.Char(string="Batch Name", required=True)
+    active = fields.Boolean(default=True)
+    import_file = fields.Binary(string="CSV Import File", attachment=True)
+    import_filename = fields.Char(string="Import Filename")
+
+    blacklist_unsubscribed = fields.Boolean(
+        string="Blacklist Unsubscribed Emails (Is Unsubscribed = 1)",
+        default=True,
+        help="Adds globally unsubscribed emails to Odoo Mail Blacklist and logs Unsubscribe Reason(s) so no future campaign emails them.",
+    )
+    blacklist_hard_bounced = fields.Boolean(
+        string="Blacklist Hard Bounced Emails",
+        default=True,
+        help="Adds emails flagged as Hard Bounced to Odoo Mail Blacklist to protect sender reputation.",
+    )
+    create_missing_products = fields.Boolean(
+        string="Auto-Create Missing Product Mappings",
+        default=False,
+        help="When enabled, unknown product codes from the Products column create new Product & Cohort Mapping records automatically.",
+    )
+    apply_list_rules = fields.Boolean(
+        string="Apply Mailing List Rules",
+        default=False,
+        help="Leave unchecked for a pure global contact import without automatic mailing list assignment.",
+    )
+    mark_program_contacts = fields.Boolean(
+        string="Flag vHealth Program Contacts Automatically",
+        default=True,
+        help="Marks Program Contact when Client, Cohort Group, Access Code, or Products is present in the row.",
+    )
+
+    import_status = fields.Selection(
+        [("draft", "Draft"), ("processing", "Processing"), ("completed", "Completed"), ("error", "Error")],
+        string="Import Status",
+        default="draft",
+        required=True,
+    )
+    total_records = fields.Integer(string="Total Records", readonly=True)
+    processed_records = fields.Integer(string="Processed Records", readonly=True)
+    created_contacts = fields.Integer(string="Created Contacts", readonly=True)
+    updated_contacts = fields.Integer(string="Updated Contacts", readonly=True)
+    blacklisted_count = fields.Integer(string="Blacklisted / Suppressed", readonly=True)
+    error_records = fields.Integer(string="Error Records", readonly=True)
+    import_result = fields.Text(string="Import Summary", readonly=True)
+    error_message = fields.Text(string="Error Log", readonly=True)
+
+    def action_process_import(self):
+        from odoo import tools
+        Contact = self.env["mailing.contact"].sudo()
+        Product = self.env["drip.product.mapping"].sudo()
+        ListRule = self.env["drip.mailing.list.rule"].sudo()
+        Blacklist = self.env["mail.blacklist"].sudo()
+        Country = self.env["res.country"].sudo()
+
+        for rec in self:
+            if not rec.import_file:
+                raise UserError(_("Upload a CSV file first."))
+            rows = _read_csv(rec.import_file)
+            created = updated = processed = blacklisted = 0
+            errors = []
+            rec.write({
+                "import_status": "processing",
+                "total_records": len(rows),
+                "processed_records": 0,
+                "created_contacts": 0,
+                "updated_contacts": 0,
+                "blacklisted_count": 0,
+                "error_records": 0,
+                "error_message": False,
+                "import_result": False,
+            })
+
+            for index, row in enumerate(rows, start=2):
+                try:
+                    with self.env.cr.savepoint():
+                        raw_email = _get(row, "email", "client email", "email address")
+                        norm_email = (tools.email_normalize(raw_email, strict=False) or raw_email or "").strip().lower()
+                        if not norm_email or "@" not in norm_email:
+                            raise ValueError("Valid Email is required")
+
+                        first = _get(row, "first name", "first_name", "x_studio_first_name", "first")
+                        last = _get(row, "last name", "last_name", "x_studio_last_name", "surname", "last")
+                        full_name = _get(row, "name", "contact name") or f"{first} {last}".strip() or norm_email
+                        company = _get(row, "company name", "company")
+                        sub_client = _get(row, "sub-client", "x_studio_sub_client", "sub_client", "sub client") or company
+                        sub_group = _get(row, "sub group", "x_studio_sub_group", "sub_group")
+                        phone = _get(row, "mobile phone", "phone number", "phone", "mobile", "x_drip_phone")
+                        country_raw = _get(row, "country", "x_drip_country")
+                        country_rec = False
+                        if country_raw:
+                            country_rec = Country.search(
+                                ["|", ("name", "=ilike", country_raw), ("code", "=ilike", country_raw)],
+                                limit=1,
+                            )
+
+                        cohort = _get(row, "cohort group", "cohort_group", "cohort", "x_studio_cohort_group")
+                        product_raw = _get(row, "products", "product_code", "product", "x_studio_products_2")
+                        products = Product
+                        if product_raw:
+                            for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
+                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
+                                if not p and rec.create_missing_products:
+                                    p = Product.create({"name": code, "product_value": code, "cohort_name": cohort or False})
+                                if p:
+                                    products |= p
+
+                        lang_raw = _get(row, "aetna language", "language", "preferred_language", "x_studio_aetna_language")
+                        access_code = _get(row, "aetna - access code", "access code", "access_code", "x_studio_aetna_access_code")
+                        aetna_id = _get(row, "aetna id", "x_studio_aetna_id")
+                        member_id = _get(row, "member id", "member_id", "x_studio_member_id")
+                        eff_date = _as_date(_get(row, "member effective date", "effective date", "effective_date", "x_studio_member_effective_date"))
+                        launch_date = _as_date(_get(row, "launch date", "launch_date", "x_studio_launch_date"))
+                        reg_date = _as_date(_get(row, "registration date", "registration_date", "x_studio_registration_date"))
+                        dob = _as_date(_get(row, "dob", "x_studio_dob"))
+
+                        vals = {
+                            "name": full_name,
+                            "first_name": first,
+                            "last_name": last,
+                            "x_studio_first_name": first,
+                            "x_studio_last_name": last,
+                            "company_name": company or sub_client,
+                            "email": norm_email,
+                            "country_id": country_rec.id if country_rec else None,
+                            "x_drip_country": country_raw,
+                            "x_drip_phone": phone,
+                            "x_studio_sub_client": sub_client,
+                            "x_studio_sub_group": sub_group,
+                            "x_studio_cohort_group": cohort,
+                            "x_studio_aetna_access_code": access_code,
+                            "x_studio_aetna_id": aetna_id,
+                            "x_studio_member_id": member_id,
+                            "x_studio_member_effective_date": eff_date,
+                            "x_studio_launch_date": launch_date,
+                            "x_studio_registration_date": reg_date,
+                            "x_studio_dob": dob,
+                            "x_studio_gender": _get(row, "gender", "x_studio_gender"),
+                            "x_studio_1st_email_non_email": _get(row, "1st email - non-email", "x_studio_1st_email_non_email"),
+                            "x_studio_primary_member_first_name": _get(row, "primary member first name"),
+                            "x_studio_dependent_first_name": _get(row, "dependent first name"),
+                            "x_studio_dependent_email": _get(row, "dependent email"),
+                            "x_studio_dependent_mobile_number": _get(row, "dependent mobile number"),
+                            "x_studio_family_invite_form_url": _get(row, "family invite form url"),
+                        }
+                        if lang_raw:
+                            vals["x_studio_aetna_language"] = _normalize_language(lang_raw)
+
+                        # Boolean fields (set only when explicitly present in CSV)
+                        bool_map = {
+                            "x_studio_aetna_status_live": _get(row, "aetna status live?"),
+                            "x_studio_location_us_or_canada": _get(row, "location us or canada?"),
+                            "x_studio_check_for_engagement": _get(row, "check for engagement"),
+                            "x_studio_not_registered_anymore": _get(row, "not registered anymore"),
+                            "x_studio_send_launch_sms": _get(row, "send launch sms"),
+                            "x_studio_created_date_import": _get(row, "created date import"),
+                            "x_studio_is_dependent_from_invite_form": _get(row, "is dependent from invite form?"),
+                            "x_studio_vhealth90": _get(row, "vhealth90"),
+                            "x_studio_registered_manual_action": _get(row, "registered - manual action"),
+                            "x_studio_sms_stop_opted_out": _get(row, "sms - stop opted-out"),
+                        }
+                        for fname, raw_b in bool_map.items():
+                            parsed_b = _bool_csv(raw_b)
+                            if parsed_b is not None:
+                                vals[fname] = parsed_b
+
+                        explicit_consent_raw = _get(row, "family member - explicit consent")
+                        if explicit_consent_raw:
+                            sel_ec = _match_selection(Contact, "x_studio_family_member_explicit_consent_1", explicit_consent_raw)
+                            if sel_ec:
+                                vals["x_studio_family_member_explicit_consent_1"] = sel_ec
+                            bool_ec = _bool_csv(explicit_consent_raw)
+                            if bool_ec is not None:
+                                vals["x_studio_family_member_explicit_consent"] = bool_ec
+
+                        # Selection fields matched safely by key or label
+                        sel_map = {
+                            "x_studio_client": _get(row, "client"),
+                            "x_studio_app_registered": _get(row, "app - registered"),
+                            "x_studio_app_unique_registered": _get(row, "app - unique registered"),
+                            "x_studio_are_you_registered_with_vhealth_by_aetna": _get(row, "are you registered with vhealth by aetna?"),
+                            "x_studio_nationality": _get(row, "nationality"),
+                            "x_studio_member_type": _get(row, "member type"),
+                            "x_studio_family_status": _get(row, "family status"),
+                            "x_studio_do_you_have_children": _get(row, "do you have children?"),
+                            "x_studio_what_is_your_marital_status": _get(row, "what is your marital status?"),
+                            "x_studio_status": _get(row, "status"),
+                            "x_studio_aetna_email_template": _get(row, "aetna - email template"),
+                            "x_studio_aetna_consultation": _get(row, "[aetna] consultation"),
+                            "x_studio_aetna_consultation_video": _get(row, "[aetna] consultation - video"),
+                            "x_studio_aetna_consultation_call_back": _get(row, "[aetna] consultation - call back"),
+                            "x_studio_invalid_phone_number": _get(row, "invalid phone number"),
+                            "x_studio_sms_launch_no": _get(row, "sms launch no."),
+                            "x_studio_sms_status_report": _get(row, "sms status report"),
+                        }
+                        for fname, raw_s in sel_map.items():
+                            matched = _match_selection(Contact, fname, raw_s)
+                            if matched is not None:
+                                vals[fname] = matched
+
+                        if products:
+                            vals["x_studio_products_2"] = [(4, p.id) for p in products]
+
+                        if rec.mark_program_contacts and any((vals.get("x_studio_client"), cohort, access_code, products)):
+                            vals["x_studio_vhealth_contact"] = True
+
+                        # Preserve explicit False booleans while dropping blank strings/None so updates don't wipe fields
+                        clean_vals = {
+                            k: v for k, v in vals.items()
+                            if v is not None and v != ""
+                        }
+
+                        contact = Contact.search([("email", "=ilike", norm_email)], limit=1)
+                        if contact:
+                            contact.write(clean_vals)
+                            updated += 1
+                        else:
+                            contact = Contact.create(clean_vals)
+                            created += 1
+
+                        bounce_raw = _get(row, "number of bounces")
+                        if bounce_raw.isdigit() and int(bounce_raw) > 0 and "message_bounce" in Contact._fields:
+                            if contact.message_bounce < int(bounce_raw):
+                                contact.write({"message_bounce": int(bounce_raw)})
+
+                        if rec.apply_list_rules:
+                            ListRule._sync_contact_membership(contact)
+
+                        # Global suppression for SharpSpring Is Unsubscribed / Hard Bounced Email Address
+                        is_unsub = _bool_csv(_get(row, "is unsubscribed", "unsubscribed", "opt_out")) is True
+                        hard_bounce_raw = _get(row, "hard bounced email address")
+                        is_hard_bounce = _bool_csv(hard_bounce_raw) is True or (
+                            bool(hard_bounce_raw) and _bool_csv(hard_bounce_raw) is None
+                        )
+
+                        suppress_reasons = []
+                        if rec.blacklist_unsubscribed and is_unsub:
+                            unsub_r = _get(row, "unsubscribe reason(s)")
+                            unsub_other = _get(row, "unsubscribe reason other")
+                            reason_txt = " / ".join([x for x in (unsub_r, unsub_other) if x])
+                            suppress_reasons.append(
+                                f"SharpSpring Is Unsubscribed=1 ({reason_txt})" if reason_txt else "SharpSpring Is Unsubscribed=1"
+                            )
+                            subs = getattr(contact, "subscription_ids", None) or getattr(contact, "subscription_list_ids", None)
+                            if subs:
+                                subs.filtered(lambda s: not s.opt_out).write({"opt_out": True})
+
+                        if rec.blacklist_hard_bounced and is_hard_bounce:
+                            suppress_reasons.append(f"SharpSpring Hard Bounced ({hard_bounce_raw})")
+
+                        if suppress_reasons:
+                            Blacklist._add(norm_email, message="; ".join(suppress_reasons))
+                            blacklisted += 1
+
+                    processed += 1
+                except Exception as exc:
+                    errors.append("Row %s (%s): %s" % (index, _get(row, "email", "client email"), exc))
+                    _logger.exception("Global contact import row failed")
+                rec.write({
+                    "processed_records": processed,
+                    "created_contacts": created,
+                    "updated_contacts": updated,
+                    "blacklisted_count": blacklisted,
+                    "error_records": len(errors),
+                })
+
+            summary = _("Processed %s of %s rows; created %s; updated %s; blacklisted/suppressed %s; errors %s.") % (
+                processed, len(rows), created, updated, blacklisted, len(errors)
+            )
+            rec.write({
+                "import_status": "error" if errors else "completed",
+                "error_message": "\n".join(errors),
+                "import_result": summary,
+            })
+        return True

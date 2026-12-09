@@ -11,6 +11,12 @@
               parent="menu_drip_process_root"
               sequence="10"/>
 
+    <menuitem id="menu_drip_global_contact_import"
+              name="Global Contact Import"
+              parent="menu_drip_operations_category"
+              action="action_drip_global_contact_import"
+              sequence="5"/>
+
     <menuitem id="menu_drip_eligibility"
               name="Eligibility Import"
               parent="menu_drip_operations_category"
