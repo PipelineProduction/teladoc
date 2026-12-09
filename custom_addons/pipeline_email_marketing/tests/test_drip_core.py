@@ -1165,13 +1165,13 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         prod = Product.create({"name": "Aetna Global Prod 007", "product_value": "aetna-prod-007", "cohort_name": "TH,PC"})
 
         csv_body = (
-            "SharpSpring ID,Lead Score (with decay),Unsubscribe Reason(s),First Name,Last Name,Email,"
+            "SharpSpring ID,Lead Score (with decay),Unsubscribe Reason(s),First Name,Last Name,Email,Country,"
             "Number of Bounces,Hard Bounced Email Address,Is Unsubscribed,Client,App - Registered,"
             "App - UNIQUE Registered,DOB,Gender,Aetna Language,Aetna - Access Code,Registration Date,"
             "Aetna Status Live?,Location US or Canada?,Launch Date,Member Effective Date,Products,Cohort Group\n"
-            "2000150823182338,21,,Oliver,Mitchell,oliver.ss@example.com,0,0,0,Aetna,Yes,Yes,1963-07-20,Female,English,FSBP,2026-12-02,1,1,2026-12-03,2026-08-22,aetna-prod-007,\"TH,PC\"\n"
-            "2000150740730882,6,Unsubscribed,Ethan,Thompson,unsub.ss@example.com,0,0,1,,,,1983-11-02,Male,Spanish,163210351,,0,0,2026-11-18,2026-05-03,,TH\n"
-            "2000150688389122,4,Invalid Email,Sophie,Bennett,bounce.ss@example.com,1,1,0,,,,,English,MAPLES2020,,0,0,2026-11-12,2026-11-24,,PC\n"
+            "2000150823182338,21,,Oliver,Mitchell,oliver.ss@example.com,USA,0,0,0,Aetna,Yes,Yes,1963-07-20,Female,English,FSBP,2026-12-02,1,1,2026-12-03,2026-08-22,aetna-prod-007,\"TH,PC\"\n"
+            "2000150740730882,6,Unsubscribed,Ethan,Thompson,unsub.ss@example.com,UK,0,0,1,,,,1983-11-02,Male,Spanish,163210351,,0,0,2026-11-18,2026-05-03,,TH\n"
+            "2000150688389122,4,Invalid Email,Sophie,Bennett,bounce.ss@example.com,Hong Kong SAR,1,1,0,,,,,English,MAPLES2020,,0,0,2026-11-12,2026-11-24,,PC\n"
         )
         imp = GlobalImp.create({
             "name": "SharpSpring Full Global CSV Test",
@@ -1189,6 +1189,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         oliver = Contact.search([("email", "=", "oliver.ss@example.com")], limit=1)
         self.assertTrue(oliver)
         self.assertEqual(oliver.first_name, "Oliver")
+        self.assertEqual(oliver.country_id.code, "US")
+        self.assertEqual(oliver.x_drip_country, "United States")
         self.assertEqual(oliver.x_studio_app_registered, "Yes")
         self.assertTrue(oliver.x_studio_aetna_status_live)
         self.assertIn(prod, oliver.x_studio_products_2)
@@ -1197,9 +1199,11 @@ class TestPipelineEmailMarketingCore(TransactionCase):
 
         unsub = Contact.search([("email", "=", "unsub.ss@example.com")], limit=1)
         self.assertEqual(unsub.x_studio_aetna_language, "Spanish")
+        self.assertEqual(unsub.country_id.code, "GB")
         self.assertTrue(unsub.is_blacklisted)
         self.assertTrue(Blacklist.search([("email", "=", "unsub.ss@example.com"), ("active", "=", True)]))
 
         bounced = Contact.search([("email", "=", "bounce.ss@example.com")], limit=1)
         self.assertEqual(bounced.message_bounce, 1)
+        self.assertEqual(bounced.country_id.code, "HK")
         self.assertTrue(bounced.is_blacklisted)

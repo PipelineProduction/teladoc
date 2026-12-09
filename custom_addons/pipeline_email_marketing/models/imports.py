@@ -105,6 +105,53 @@ def _get_or_create_list(env, name):
     return rec
 
 
+_COUNTRY_ALIAS_CODES = {
+    "usa": "US",
+    "u.s.": "US",
+    "u.s.a.": "US",
+    "united states of america": "US",
+    "uk": "GB",
+    "u.k.": "GB",
+    "great britain": "GB",
+    "england": "GB",
+    "scotland": "GB",
+    "wales": "GB",
+    "uae": "AE",
+    "u.a.e.": "AE",
+    "hong kong sar": "HK",
+    "russia": "RU",
+    "turkey": "TR",
+    "czechia": "CZ",
+    "viet nam": "VN",
+    "republic of korea": "KR",
+    "korea, republic of": "KR",
+    "holland": "NL",
+    "the netherlands": "NL",
+}
+
+
+def _resolve_country(env, raw_country):
+    """Match a CSV country string (name, ISO-2 code, or common alias) to Odoo's res.country."""
+    clean = (raw_country or "").strip()
+    if not clean:
+        return env["res.country"]
+    Country = env["res.country"].sudo()
+    low = clean.lower()
+    alias_code = _COUNTRY_ALIAS_CODES.get(low)
+    if alias_code:
+        rec = Country.search([("code", "=", alias_code)], limit=1)
+        if rec:
+            return rec
+    if len(clean) == 2 and clean.isalpha():
+        rec = Country.search([("code", "=", clean.upper())], limit=1)
+        if rec:
+            return rec
+    rec = Country.search([("name", "=ilike", clean)], limit=1)
+    if rec:
+        return rec
+    return Country.browse()
+
+
 class DripEligibilityImport(models.Model):
     _name = "drip.eligibility.import"
     _description = "Eligibility Member Import"
@@ -180,6 +227,7 @@ class DripEligibilityImport(models.Model):
                         eff_date = _as_date(_get(row, "x_drip_member_effective_date", "effective_date", "effective date", "x_studio_member_effective_date", "member effective date"))
                         launch_date = _as_date(_get(row, "x_drip_launch_date", "launch_date", "launch date", "x_studio_launch_date"))
                         country = _get(row, "x_drip_country", "country")
+                        country_rec = _resolve_country(self.env, country)
                         sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
                         sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
                         product_raw = _get(row, "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
@@ -205,7 +253,8 @@ class DripEligibilityImport(models.Model):
                             "x_studio_member_effective_date": eff_date,
                             "x_studio_cohort_group": cohort or False,
                             "x_studio_launch_date": launch_date,
-                            "x_drip_country": country,
+                            "country_id": country_rec.id if country_rec else None,
+                            "x_drip_country": country_rec.name if country_rec else country,
                             "x_studio_sub_client": sub_client,
                             "x_studio_sub_group": sub_group,
                             "x_studio_vhealth_contact": True,
@@ -356,6 +405,7 @@ class DripRegistrationImport(models.Model):
                         reg_date = _as_date(reg_date_str)
                         phone = _get(row, "client prefix & phone", "phone", "mobile", "x_drip_phone")
                         country = _get(row, "client country", "country", "x_drip_country")
+                        country_rec = _resolve_country(self.env, country)
                         sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
                         sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
 
@@ -370,7 +420,8 @@ class DripRegistrationImport(models.Model):
                             "x_studio_dob": dob,
                             "x_studio_registration_date": reg_date,
                             "x_drip_phone": phone,
-                            "x_drip_country": country,
+                            "country_id": country_rec.id if country_rec else None,
+                            "x_drip_country": country_rec.name if country_rec else country,
                             "x_studio_sub_client": sub_client,
                             "x_studio_sub_group": sub_group,
                             "x_studio_location_us_or_canada": country.strip().lower() in ("us", "usa", "united states", "canada") if country else False,
@@ -559,12 +610,7 @@ class DripGlobalContactImport(models.Model):
                         sub_group = _get(row, "sub group", "x_studio_sub_group", "sub_group")
                         phone = _get(row, "mobile phone", "phone number", "phone", "mobile", "x_drip_phone")
                         country_raw = _get(row, "country", "x_drip_country")
-                        country_rec = False
-                        if country_raw:
-                            country_rec = Country.search(
-                                ["|", ("name", "=ilike", country_raw), ("code", "=ilike", country_raw)],
-                                limit=1,
-                            )
+                        country_rec = _resolve_country(self.env, country_raw)
 
                         cohort = _get(row, "cohort group", "cohort_group", "cohort", "x_studio_cohort_group")
                         product_raw = _get(row, "products", "product_code", "product", "x_studio_products_2")
@@ -595,7 +641,7 @@ class DripGlobalContactImport(models.Model):
                             "company_name": company or sub_client,
                             "email": norm_email,
                             "country_id": country_rec.id if country_rec else None,
-                            "x_drip_country": country_raw,
+                            "x_drip_country": country_rec.name if country_rec else country_raw,
                             "x_drip_phone": phone,
                             "x_studio_sub_client": sub_client,
                             "x_studio_sub_group": sub_group,
