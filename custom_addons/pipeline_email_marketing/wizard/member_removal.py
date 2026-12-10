@@ -49,7 +49,7 @@ class DripMemberRemoval(models.Model):
                 text = _decode_binary_to_text(rec.import_file)
                 if not text:
                     raise UserError(_("The CSV file is empty."))
-                reader = csv.DictReader(io.StringIO(text))
+                reader = csv.DictReader(io.StringIO(text, newline=""))
                 if not reader.fieldnames:
                     raise UserError(_("CSV has no header row."))
                 headers = {h.strip().lower(): h for h in reader.fieldnames if h}

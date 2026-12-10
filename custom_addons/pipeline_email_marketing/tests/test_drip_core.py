@@ -1207,3 +1207,30 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertEqual(bounced.message_bounce, 1)
         self.assertEqual(bounced.country_id.code, "HK")
         self.assertTrue(bounced.is_blacklisted)
+
+    def test_global_contact_import_cr_newlines_and_extra_columns(self):
+        Contact = self.env["mailing.contact"]
+        GlobalImp = self.env["drip.global.contact.import"]
+
+        # Classic Mac CR-only line endings, quoted CR inside a field, and extra trailing column
+        cr_csv = (
+            "First Name,Last Name,Email,Country\r"
+            "\"Alice\rAnn\",Smith,alice.cr@example.com,USA,extra_col\r"
+            "Bob,Jones,bob.cr@example.com,UK\r"
+        )
+        imp = GlobalImp.create({
+            "name": "CR Line Ending Test",
+            "import_file": base64.b64encode(cr_csv.encode("utf-8")).decode("ascii"),
+            "import_filename": "mac_export.csv",
+        })
+        imp.action_process_import()
+
+        self.assertEqual(imp.import_status, "completed")
+        self.assertEqual(imp.created_contacts, 2)
+        self.assertEqual(imp.error_records, 0)
+        alice = Contact.search([("email", "=", "alice.cr@example.com")], limit=1)
+        self.assertTrue(alice)
+        self.assertEqual(alice.country_id.code, "US")
+        bob = Contact.search([("email", "=", "bob.cr@example.com")], limit=1)
+        self.assertTrue(bob)
+        self.assertEqual(bob.country_id.code, "GB")

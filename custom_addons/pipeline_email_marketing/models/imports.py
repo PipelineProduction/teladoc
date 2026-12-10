@@ -11,6 +11,22 @@ from .mailing_contact import normalize_aetna_language as _normalize_language
 _logger = logging.getLogger(__name__)
 
 
+def _decode_bytes(data):
+    if data[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
+        raise UserError(_("The uploaded file appears to be an Excel/ZIP archive (.xlsx), not a CSV file. Please export it as CSV and re-upload."))
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 def _decode_binary_to_text(binary):
     if not binary:
         return ""
@@ -34,42 +50,40 @@ def _decode_binary_to_text(binary):
         raw = raw.split(b",", 1)[1]
 
     if b"," in raw or b";" in raw:
-        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-            try:
-                return raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-        return raw.decode("utf-8", errors="replace")
+        return _decode_bytes(raw)
 
     try:
         decoded = base64.b64decode(raw.strip())
-        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-            try:
-                return decoded.decode(enc)
-            except UnicodeDecodeError:
-                continue
+        return _decode_bytes(decoded)
+    except UserError:
+        raise
     except Exception:
         pass
 
-    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
+    return _decode_bytes(raw)
 
 
 def _read_csv(binary):
     try:
         text = _decode_binary_to_text(binary)
+    except UserError:
+        raise
     except Exception as exc:
         raise UserError(_("Could not decode CSV: %s") % exc)
     if not text:
         raise UserError(_("The CSV file is empty."))
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise UserError(_("CSV has no header row."))
-    return [{(k or "").strip(): (v or "").strip() for k, v in row.items()} for row in reader]
+    if csv.field_size_limit() < 10 * 1024 * 1024:
+        csv.field_size_limit(10 * 1024 * 1024)
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        if not reader.fieldnames:
+            raise UserError(_("CSV has no header row."))
+        return [
+            {(k or "").strip(): (v or "").strip() for k, v in row.items() if k is not None}
+            for row in reader
+        ]
+    except csv.Error as exc:
+        raise UserError(_("Could not parse CSV: %s") % exc)
 
 
 def _get(row, *keys):
