@@ -1162,7 +1162,8 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         Blacklist = self.env["mail.blacklist"]
         GlobalImp = self.env["drip.global.contact.import"]
 
-        prod = Product.create({"name": "Aetna Global Prod 007", "product_value": "aetna-prod-007", "cohort_name": "TH,PC"})
+        # Setup starter style code: '007' / 'prod-007' must match SharpSpring's 'aetna-prod-007'
+        prod = Product.create({"name": "007", "product_value": "prod-007", "cohort_name": "TH,PC"})
 
         csv_body = (
             "SharpSpring ID,Lead Score (with decay),Unsubscribe Reason(s),First Name,Last Name,Email,Country,"

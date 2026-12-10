@@ -152,6 +152,57 @@ def _resolve_country(env, raw_country):
     return Country.browse()
 
 
+def _product_lookup_candidates(raw_token):
+    token = (raw_token or "").strip()
+    if not token:
+        return []
+    candidates = [token]
+    if "-" in token:
+        stripped = token.split("-", 1)[1].strip()
+        if stripped and stripped not in candidates:
+            candidates.append(stripped)
+        tail = token.rsplit("-", 1)[-1].strip()
+        if tail and tail not in candidates:
+            candidates.append(tail)
+    return candidates
+
+
+def _resolve_product_mappings(env, product_raw, cohort="", create_missing=False):
+    Contact = env["mailing.contact"].sudo()
+    target_model = (
+        Contact._fields["x_studio_products_2"].comodel_name
+        if "x_studio_products_2" in Contact._fields
+        else "drip.product.mapping"
+    )
+    Product = env[target_model].sudo()
+    if not product_raw:
+        return Product
+    val_field = next((f for f in ("product_value", "x_studio_product_value") if f in Product._fields), None)
+    name_field = next((f for f in ("name", "x_name") if f in Product._fields), "name")
+
+    matched = Product
+    for raw_code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
+        found = Product
+        for cand in _product_lookup_candidates(raw_code):
+            if val_field:
+                dom = ["|", (val_field, "=ilike", cand), (name_field, "=ilike", cand)]
+            else:
+                dom = [(name_field, "=ilike", cand)]
+            found = Product.search(dom, limit=1)
+            if found:
+                break
+        if not found and create_missing:
+            create_vals = {name_field: raw_code}
+            if val_field:
+                create_vals[val_field] = raw_code
+            if "cohort_name" in Product._fields and cohort:
+                create_vals["cohort_name"] = cohort
+            found = Product.create(create_vals)
+        if found:
+            matched |= found
+    return matched
+
+
 class DripEligibilityImport(models.Model):
     _name = "drip.eligibility.import"
     _description = "Eligibility Member Import"
@@ -230,17 +281,13 @@ class DripEligibilityImport(models.Model):
                         country_rec = _resolve_country(self.env, country)
                         sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
                         sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
-                        product_raw = _get(row, "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        product_raw = _get(row, "products", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         is_unsub = _get(row, "isunsub", "unsubscribed", "opt_out").lower() in ("1", "true", "yes")
 
-                        products = Product
-                        if product_raw:
-                            for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if p:
-                                    products |= p
-                                    if not cohort and p.cohort_name:
-                                        cohort = p.cohort_name
+                        products = _resolve_product_mappings(self.env, product_raw, cohort=cohort)
+                        for p in products:
+                            if not cohort and getattr(p, "cohort_name", False):
+                                cohort = p.cohort_name
 
                         vals = {
                             "name": name,
@@ -262,6 +309,8 @@ class DripEligibilityImport(models.Model):
                         }
                         if products:
                             vals["x_studio_products_2"] = [(4, p.id) for p in products]
+                            if "x_studio_products" in Contact._fields:
+                                vals["x_studio_products"] = True
                         vals = {k: v for k, v in vals.items() if v is not None and v != ""}
 
                         contact = Contact.search([("email", "=ilike", email)], limit=1)
@@ -373,20 +422,15 @@ class DripRegistrationImport(models.Model):
                         if not email:
                             raise ValueError("Email is required")
 
-                        code_raw = _get(row, "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
-                        products = Product
+                        code_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        products = _resolve_product_mappings(self.env, code_raw)
                         cohorts = []
                         extra_lists = self.env["mailing.list"]
-                        if code_raw:
-                            codes = [c.strip() for c in re.split(r"[,;]+", code_raw) if c.strip()]
-                            for code in codes:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if p:
-                                    products |= p
-                                    if p.cohort_name:
-                                        cohorts.append(p.cohort_name)
-                                    if p.target_mailing_list_id:
-                                        extra_lists |= p.target_mailing_list_id
+                        for p in products:
+                            if getattr(p, "cohort_name", False):
+                                cohorts.append(p.cohort_name)
+                            if getattr(p, "target_mailing_list_id", False):
+                                extra_lists |= p.target_mailing_list_id
 
                         explicit_cohort = _get(row, "cohort", "cohort_group", "cohort group", "x_drip_cohort_group", "x_studio_cohort_group")
                         cohort = explicit_cohort or (" + ".join(dict.fromkeys(cohorts)) if cohorts else "")
@@ -433,6 +477,8 @@ class DripRegistrationImport(models.Model):
                         }
                         if products:
                             vals["x_studio_products_2"] = [(4, p.id) for p in products]
+                            if "x_studio_products" in Contact._fields:
+                                vals["x_studio_products"] = True
                         vals = {k: v for k, v in vals.items() if v is not None and v != ""}
 
                         contact = Contact.search([("email", "=ilike", email)], limit=1)
@@ -613,15 +659,13 @@ class DripGlobalContactImport(models.Model):
                         country_rec = _resolve_country(self.env, country_raw)
 
                         cohort = _get(row, "cohort group", "cohort_group", "cohort", "x_studio_cohort_group")
-                        product_raw = _get(row, "products", "product_code", "product", "x_studio_products_2")
-                        products = Product
-                        if product_raw:
-                            for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if not p and rec.create_missing_products:
-                                    p = Product.create({"name": code, "product_value": code, "cohort_name": cohort or False})
-                                if p:
-                                    products |= p
+                        product_raw = _get(row, "products", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        products = _resolve_product_mappings(
+                            self.env,
+                            product_raw,
+                            cohort=cohort,
+                            create_missing=rec.create_missing_products,
+                        )
 
                         lang_raw = _get(row, "aetna language", "language", "preferred_language", "x_studio_aetna_language")
                         access_code = _get(row, "aetna - access code", "access code", "access_code", "x_studio_aetna_access_code")
@@ -718,6 +762,8 @@ class DripGlobalContactImport(models.Model):
 
                         if products:
                             vals["x_studio_products_2"] = [(4, p.id) for p in products]
+                            if "x_studio_products" in Contact._fields:
+                                vals["x_studio_products"] = True
 
                         if rec.mark_program_contacts and any((vals.get("x_studio_client"), cohort, access_code, products)):
                             vals["x_studio_vhealth_contact"] = True
