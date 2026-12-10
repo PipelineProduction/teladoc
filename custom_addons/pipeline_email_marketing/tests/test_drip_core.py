@@ -1234,3 +1234,34 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         bob = Contact.search([("email", "=", "bob.cr@example.com")], limit=1)
         self.assertTrue(bob)
         self.assertEqual(bob.country_id.code, "GB")
+
+    def test_global_contact_import_product_mapping_prefix_variants(self):
+        Contact = self.env["mailing.contact"]
+        Product = self.env["drip.product.mapping"]
+        GlobalImp = self.env["drip.global.contact.import"]
+
+        p002 = Product.create({"name": "002", "product_value": "prod-002", "cohort_name": "TH"})
+        p007 = Product.create({"name": "Aetna 007", "product_value": "aetna-prod-007", "cohort_name": "PC"})
+
+        csv_body = (
+            "First Name,Last Name,Email,Country,Products,Cohort Group\n"
+            "Liam,Carter,liam.carter@example.com,Colombia,aetna-prod-002,TH\n"
+            "Nora,Grant,nora.grant@example.com,USA,prod-007,\n"
+        )
+        imp = GlobalImp.create({
+            "name": "Product Prefix Variant Test",
+            "import_file": base64.b64encode(csv_body.encode("utf-8")).decode("ascii"),
+            "import_filename": "products_prefix.csv",
+            "create_missing_products": True,
+        })
+        imp.action_process_import()
+
+        self.assertEqual(imp.import_status, "completed")
+        self.assertEqual(imp.created_contacts, 2)
+        liam = Contact.search([("email", "=", "liam.carter@example.com")], limit=1)
+        self.assertIn(p002, liam.x_studio_products_2)
+        self.assertFalse(Product.search([("product_value", "=", "aetna-prod-002")]))
+
+        nora = Contact.search([("email", "=", "nora.grant@example.com")], limit=1)
+        self.assertIn(p007, nora.x_studio_products_2)
+        self.assertEqual(nora.x_studio_cohort_group, "PC")

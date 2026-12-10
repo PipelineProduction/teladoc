@@ -166,6 +166,74 @@ def _resolve_country(env, raw_country):
     return Country.browse()
 
 
+def _product_candidates(code):
+    """Generate ordered normalized lookup candidates for a single CSV product code."""
+    clean = (code or "").strip()
+    if not clean:
+        return []
+    candidates = [clean]
+    # Support Odoo display_name exports such as "002 (prod-002)"
+    paren = re.match(r"^(.+?)\s*\(([^)]+)\)$", clean)
+    if paren:
+        candidates.extend([paren.group(2).strip(), paren.group(1).strip()])
+
+    expanded = []
+    for cand in candidates:
+        if cand and cand not in expanded:
+            expanded.append(cand)
+        # Strip client prefix before prod- (e.g. "aetna-prod-002" -> "prod-002")
+        m_prod = re.match(r"^[a-z0-9_]+-(prod-.+)$", cand, re.I)
+        if m_prod:
+            stripped_prod = m_prod.group(1).strip()
+            if stripped_prod not in expanded:
+                expanded.append(stripped_prod)
+        # Extract short code after prod- or trailing hyphen (e.g. "aetna-prod-002" -> "002")
+        m_short = re.match(r"^(?:[a-z0-9_]+-)*prod-([a-z0-9_]+)$", cand, re.I)
+        if m_short:
+            short = m_short.group(1).strip()
+            if short not in expanded:
+                expanded.append(short)
+        elif "-" in cand and " " not in cand and ")" not in cand:
+            tail = cand.rsplit("-", 1)[-1].strip()
+            if tail and tail not in expanded:
+                expanded.append(tail)
+        if cand.isdigit() and len(cand) < 3:
+            padded = cand.zfill(3)
+            if padded not in expanded:
+                expanded.append(padded)
+            prod_padded = f"prod-{padded}"
+            if prod_padded not in expanded:
+                expanded.append(prod_padded)
+    return expanded
+
+
+def _resolve_products(Product, product_raw, cohort="", create_missing=False):
+    """Resolve comma/semicolon-separated product codes to drip.product.mapping records."""
+    products = Product.browse()
+    if not product_raw:
+        return products
+    for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
+        found = Product.browse()
+        for cand in _product_candidates(code):
+            found = Product.search(["|", ("product_value", "=ilike", cand), ("name", "=ilike", cand)], limit=1)
+            if found:
+                break
+        if not found:
+            # Handle DB records with a client prefix when CSV omits it (e.g. CSV "prod-002" vs DB "aetna-prod-002")
+            for cand in _product_candidates(code):
+                found = Product.search(
+                    ["|", ("product_value", "=ilike", f"%-{cand}"), ("product_value", "=ilike", f"%-prod-{cand}")],
+                    limit=1,
+                )
+                if found:
+                    break
+        if not found and create_missing:
+            found = Product.create({"name": code, "product_value": code, "cohort_name": cohort or False})
+        if found:
+            products |= found
+    return products
+
+
 class DripEligibilityImport(models.Model):
     _name = "drip.eligibility.import"
     _description = "Eligibility Member Import"
@@ -244,17 +312,15 @@ class DripEligibilityImport(models.Model):
                         country_rec = _resolve_country(self.env, country)
                         sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
                         sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
-                        product_raw = _get(row, "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        product_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         is_unsub = _get(row, "isunsub", "unsubscribed", "opt_out").lower() in ("1", "true", "yes")
 
-                        products = Product
-                        if product_raw:
-                            for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if p:
-                                    products |= p
-                                    if not cohort and p.cohort_name:
-                                        cohort = p.cohort_name
+                        products = _resolve_products(Product, product_raw, cohort=cohort)
+                        if not cohort:
+                            for p in products:
+                                if p.cohort_name:
+                                    cohort = p.cohort_name
+                                    break
 
                         vals = {
                             "name": name,
@@ -387,20 +453,13 @@ class DripRegistrationImport(models.Model):
                         if not email:
                             raise ValueError("Email is required")
 
-                        code_raw = _get(row, "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
-                        products = Product
-                        cohorts = []
+                        code_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        products = _resolve_products(Product, code_raw)
+                        cohorts = [p.cohort_name for p in products if p.cohort_name]
                         extra_lists = self.env["mailing.list"]
-                        if code_raw:
-                            codes = [c.strip() for c in re.split(r"[,;]+", code_raw) if c.strip()]
-                            for code in codes:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if p:
-                                    products |= p
-                                    if p.cohort_name:
-                                        cohorts.append(p.cohort_name)
-                                    if p.target_mailing_list_id:
-                                        extra_lists |= p.target_mailing_list_id
+                        for p in products:
+                            if p.target_mailing_list_id:
+                                extra_lists |= p.target_mailing_list_id
 
                         explicit_cohort = _get(row, "cohort", "cohort_group", "cohort group", "x_drip_cohort_group", "x_studio_cohort_group")
                         cohort = explicit_cohort or (" + ".join(dict.fromkeys(cohorts)) if cohorts else "")
@@ -627,15 +686,17 @@ class DripGlobalContactImport(models.Model):
                         country_rec = _resolve_country(self.env, country_raw)
 
                         cohort = _get(row, "cohort group", "cohort_group", "cohort", "x_studio_cohort_group")
-                        product_raw = _get(row, "products", "product_code", "product", "x_studio_products_2")
-                        products = Product
-                        if product_raw:
-                            for code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
-                                p = Product.search(["|", ("product_value", "=ilike", code), ("name", "=ilike", code)], limit=1)
-                                if not p and rec.create_missing_products:
-                                    p = Product.create({"name": code, "product_value": code, "cohort_name": cohort or False})
-                                if p:
-                                    products |= p
+                        product_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        products = _resolve_products(
+                            Product,
+                            product_raw,
+                            cohort=cohort,
+                            create_missing=rec.create_missing_products,
+                        )
+                        if not cohort and products:
+                            cohorts = [p.cohort_name for p in products if p.cohort_name]
+                            if cohorts:
+                                cohort = " + ".join(dict.fromkeys(cohorts))
 
                         lang_raw = _get(row, "aetna language", "language", "preferred_language", "x_studio_aetna_language")
                         access_code = _get(row, "aetna - access code", "access code", "access_code", "x_studio_aetna_access_code")
