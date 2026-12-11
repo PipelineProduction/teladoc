@@ -1308,12 +1308,13 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertFalse(primary._verify_landing_token("bad-token"))
         rewritten = _rewrite_sharpspring_landing_links(
             '<a href="https://info.vhealth-teladochealth.com/stop-register/">Stop</a>'
-            '<a href="https://info.vhealth-teladochealth.com/invite?client=iseglobal">Invite</a>',
+            '<a href="https://info.vhealth-teladochealth.com/invite?client=iseglobal">Invite</a>'
+            '<a href="https://teladoc.skysize.io/vhealth/stop-register">OdooStop</a>',
             primary,
         )
         self.assertIn("/vhealth/stop-register", rewritten)
         self.assertIn("/vhealth/invite-family", rewritten)
-        self.assertIn(f"cid={primary.id}", rewritten)
+        self.assertEqual(rewritten.count(f"cid={primary.id}"), 3)
         self.assertIn("client=iseglobal", rewritten)
 
         # Stop Register workflow updates all fields & lists
@@ -1376,3 +1377,36 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertEqual(dep.x_studio_family_invite_form_url, "https://teladoc.skysize.io/vhealth/invite-family?client=iseglobal")
         self.assertEqual(primary.x_studio_dependent_email, "maya.dep@example.com")
         self.assertEqual(primary.x_studio_dependent_first_name, "Maya")
+
+        # Tracked link click on an unsigned /vhealth/stop-register URL also triggers Stop Register via mailing.trace
+        non_reg = Contact.create({
+            "name": "Sam NonReg",
+            "email": "sam.nonreg@example.com",
+            "x_studio_client": "Aetna",
+            "x_studio_app_registered": "No",
+        })
+        m_nonreg = Mailing.create({
+            "subject": "Non Register Followup",
+            "is_template": False,
+            "state": "done",
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+        })
+        trace_sr = self.env["mailing.trace"].create({
+            "mass_mailing_id": m_nonreg.id,
+            "model": "mailing.contact",
+            "res_id": non_reg.id,
+            "email": non_reg.email,
+            "trace_status": "sent",
+        })
+        tracker_sr = self.env["link.tracker"].create({"url": "https://teladoc.skysize.io/vhealth/stop-register"})
+        self.env["link.tracker.click"].create({
+            "link_id": tracker_sr.id,
+            "mailing_trace_id": trace_sr.id,
+            "ip": "127.0.0.1",
+        })
+        self.assertEqual(non_reg.x_studio_app_registered, "Yes")
+        self.assertEqual(non_reg.x_studio_app_unique_registered, "Yes")
+        self.assertEqual(non_reg.x_studio_are_you_registered_with_vhealth_by_aetna, "Yes")
+        self.assertTrue(non_reg.x_studio_not_registered_anymore)
+        self.assertIn("Members who are already registered (work/personal)", non_reg.list_ids.mapped("name"))
+        self.assertIn("All REGISTERED members", non_reg.list_ids.mapped("name"))

@@ -1,3 +1,4 @@
+from datetime import timedelta
 import hmac
 import hashlib
 import logging
@@ -571,6 +572,16 @@ class DripLandingPage(models.Model):
         if target_lists:
             contact.sudo().write({"list_ids": [(4, lst.id) for lst in target_lists]})
 
+        recent_cutoff = fields.Datetime.now() - timedelta(seconds=60)
+        recent_sub = Submission.search([
+            ("landing_page_id", "=", self.id),
+            ("submission_type", "=", "stop_register"),
+            ("primary_contact_id", "=", contact.id),
+            ("create_date", ">=", recent_cutoff),
+        ], limit=1)
+        if recent_sub:
+            return recent_sub
+
         return Submission.create({
             "landing_page_id": self.id,
             "submission_type": "stop_register",
@@ -778,3 +789,33 @@ class DripLandingSubmission(models.Model):
     invite_mailing_id = fields.Many2one("mailing.mailing", string="Triggered Mailing", ondelete="set null")
     state = fields.Selection([("done", "Processed"), ("error", "Error")], default="done", required=True)
     error_message = fields.Text(string="Error Details")
+
+
+class LinkTrackerClickStopRegister(models.Model):
+    _inherit = "link.tracker.click"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        clicks = super().create(vals_list)
+        Page = self.env["drip.landing.page"].sudo()
+        Contact = self.env["mailing.contact"].sudo()
+        for click in clicks:
+            try:
+                url = (click.link_id.url or "").lower()
+                trace = click.mailing_trace_id
+                if not trace or "stop-register" not in url:
+                    continue
+                contact = Contact.browse()
+                if trace.model == "mailing.contact" and trace.res_id:
+                    contact = Contact.browse(trace.res_id).exists()
+                if not contact and trace.email:
+                    contact = Contact.search([("email", "=ilike", trace.email.strip())], limit=1)
+                if not contact:
+                    continue
+                stop_page = Page._find_page(page_type="stop_register")
+                if stop_page:
+                    with self.env.cr.savepoint():
+                        stop_page._process_stop_register(contact, source_url=click.link_id.url or "")
+            except Exception as exc:
+                _logger.warning("Stop register trigger via link.tracker.click failed: %s", exc)
+        return clicks

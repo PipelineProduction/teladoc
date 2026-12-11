@@ -388,26 +388,44 @@ _SHARPSPRING_LP_LINK_RE = re.compile(
     re.IGNORECASE,
 )
 
+_ODOO_LP_LINK_RE = re.compile(
+    r"""(?P<prefix>\bhref\s*=\s*)(?P<quote>["'])(?P<origin>https?://[^"'/]+)?(?P<path>/(?:vhealth/)?(?:stop-register|invite-family|info))(?P<query>\?[^"'#]*)?(?P<frag>#[^"']*)?(?P=quote)""",
+    re.IGNORECASE,
+)
+
 
 def _rewrite_sharpspring_landing_links(html, contact):
-    """Replace legacy SharpSpring info.vhealth-teladochealth.com URLs with signed Odoo landing URLs."""
-    if not html or not contact or "info.vhealth-teladochealth.com" not in html.lower():
+    """Rewrite SharpSpring or unsigned Odoo landing URLs into per-contact signed Odoo landing URLs."""
+    if not html or not contact:
         return html
 
-    def _replace(match):
-        path = (match.group("path") or "/").strip().lower().rstrip("/")
-        query_str = match.group("query") or ""
-        params = urllib.parse.parse_qs(query_str.lstrip("?"), keep_blank_values=False)
+    def _target_for_path(path, query_str):
+        params = urllib.parse.parse_qs((query_str or "").lstrip("?"), keep_blank_values=False)
         client_val = (params.get("client") or [None])[0]
-        if "stop-register" in path:
-            target = contact.get_stop_register_url()
-        elif "invite" in path:
-            target = contact.get_family_invite_url(client=client_val)
-        else:
-            target = contact.get_info_landing_url(client=client_val)
+        low_path = (path or "/").strip().lower().rstrip("/")
+        if "stop-register" in low_path:
+            return contact.get_stop_register_url()
+        if "invite" in low_path:
+            return contact.get_family_invite_url(client=client_val)
+        return contact.get_info_landing_url(client=client_val)
+
+    if "info.vhealth-teladochealth.com" in html.lower():
+        html = _SHARPSPRING_LP_LINK_RE.sub(
+            lambda m: f"{m.group('prefix')}{m.group('quote')}{_target_for_path(m.group('path'), m.group('query'))}{m.group('quote')}",
+            html,
+        )
+
+    def _sign_odoo_lp(match):
+        query_str = match.group("query") or ""
+        if "cid=" in query_str and "tok=" in query_str:
+            return match.group(0)
+        target = _target_for_path(match.group("path"), query_str)
         return f"{match.group('prefix')}{match.group('quote')}{target}{match.group('quote')}"
 
-    return _SHARPSPRING_LP_LINK_RE.sub(_replace, html)
+    if "/stop-register" in html.lower() or "/invite-family" in html.lower() or "/vhealth/info" in html.lower():
+        html = _ODOO_LP_LINK_RE.sub(_sign_odoo_lp, html)
+
+    return html
 
 
 def fix_odoo_email_html_for_gmail(html):
