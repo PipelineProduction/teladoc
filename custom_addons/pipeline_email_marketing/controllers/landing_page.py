@@ -32,6 +32,7 @@ class DripLandingPageController(http.Controller):
         )
         body_raw = (page.body_html_es if is_spanish and page.body_html_es else page.body_html) or ""
         values = {
+            "doctype_html": Markup("<!DOCTYPE html>"),
             "page": page,
             "body_markup": Markup(body_raw),
             "contact": contact,

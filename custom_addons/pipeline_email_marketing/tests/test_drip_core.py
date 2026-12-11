@@ -1410,3 +1410,24 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertTrue(non_reg.x_studio_not_registered_anymore)
         self.assertIn("Members who are already registered (work/personal)", non_reg.list_ids.mapped("name"))
         self.assertIn("All REGISTERED members", non_reg.list_ids.mapped("name"))
+
+    def test_contact_cohort_group_dropdown_and_custom_value(self):
+        Contact = self.env["mailing.contact"]
+        Product = self.env["drip.product.mapping"]
+
+        Product.create({"name": "Gold Plan", "product_value": "gold-01", "cohort_name": "Gold"})
+        options = dict(Contact._get_cohort_group_selection())
+        for expected in ("TH", "MH", "PC", "TH + MH", "Gold", "__custom__"):
+            self.assertIn(expected, options)
+
+        c = Contact.create({"name": "Cohort Test", "email": "cohort.test@example.com"})
+        self.assertFalse(c.x_drip_cohort_selection)
+
+        # Selecting preset updates x_studio_cohort_group
+        c.write({"x_drip_cohort_selection": "TH + MH"})
+        self.assertEqual(c.x_studio_cohort_group, "TH + MH")
+
+        # Writing arbitrary custom cohort keeps Char flexibility and surfaces __custom__ in UI
+        c.write({"x_studio_cohort_group": "Enterprise Custom"})
+        self.assertEqual(c.x_drip_cohort_selection, "__custom__")
+        self.assertEqual(c.x_studio_cohort_group, "Enterprise Custom")

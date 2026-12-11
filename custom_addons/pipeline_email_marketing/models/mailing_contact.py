@@ -33,6 +33,14 @@ class MailingContact(models.Model):
         string="Cohort Group",
         help="Flexible cohort or plan segment identifier used for mailing list routing.",
     )
+    x_drip_cohort_selection = fields.Selection(
+        selection="_get_cohort_group_selection",
+        string="Cohort Group",
+        compute="_compute_cohort_selection",
+        inverse="_inverse_cohort_selection",
+        store=False,
+        help="Select a preset/mapped cohort or choose 'Other (Custom)...' to enter a custom value.",
+    )
 
     # Email marketing: Primary Identity & Language
     x_studio_first_name = fields.Char(string="First Name")
@@ -190,6 +198,49 @@ class MailingContact(models.Model):
     x_drip_client_code = fields.Char(string="Organization / Client Code")
     x_drip_country = fields.Char(string="Country", index=True)
     x_drip_phone = fields.Char(string="Phone / Mobile")
+
+    @api.model
+    def _get_cohort_group_selection(self):
+        presets = ["TH", "MH", "PC", "TH + MH"]
+        seen = set()
+        options = []
+        for val in presets:
+            if val not in seen:
+                seen.add(val)
+                options.append((val, val))
+        if "drip.product.mapping" in self.env:
+            for prod in self.env["drip.product.mapping"].sudo().search([("cohort_name", "!=", False)]):
+                cname = (prod.cohort_name or "").strip()
+                if cname and cname not in seen:
+                    seen.add(cname)
+                    options.append((cname, cname))
+        options.append(("__custom__", "Other (Custom)..."))
+        return options
+
+    @api.depends("x_studio_cohort_group")
+    def _compute_cohort_selection(self):
+        valid_keys = {key for key, _label in self._get_cohort_group_selection() if key != "__custom__"}
+        for rec in self:
+            val = (rec.x_studio_cohort_group or "").strip()
+            if not val:
+                rec.x_drip_cohort_selection = False
+            elif val in valid_keys:
+                rec.x_drip_cohort_selection = val
+            else:
+                rec.x_drip_cohort_selection = "__custom__"
+
+    def _inverse_cohort_selection(self):
+        for rec in self:
+            sel = rec.x_drip_cohort_selection
+            if sel == "__custom__":
+                continue
+            rec.x_studio_cohort_group = sel or False
+
+    @api.onchange("x_drip_cohort_selection")
+    def _onchange_drip_cohort_selection(self):
+        for rec in self:
+            if rec.x_drip_cohort_selection != "__custom__":
+                rec.x_studio_cohort_group = rec.x_drip_cohort_selection or False
 
     @api.model_create_multi
     def create(self, vals_list):

@@ -33,7 +33,11 @@
                             <field name="x_studio_last_name"/>
                         </group>
                         <group>
-                            <field name="x_studio_cohort_group"/>
+                            <field name="x_drip_cohort_selection"/>
+                            <field name="x_studio_cohort_group"
+                                   string="Custom Cohort Group"
+                                   placeholder="Enter custom cohort (e.g. TH + MH)"
+                                   invisible="x_drip_cohort_selection != '__custom__'"/>
                             <field name="x_studio_aetna_language"/>
                         </group>
                     </group>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
     <template id="landing_page_layout" name="vHealth Landing Page Layout">
-        <t t-out="'&lt;!DOCTYPE html&gt;'"/>
+        <t t-out="doctype_html"/>
         <html lang="en">
             <head>
                 <meta charset="utf-8"/>
