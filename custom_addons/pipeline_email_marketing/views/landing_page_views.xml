@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_landing_page_list" model="ir.ui.view">
+        <field name="name">drip.landing.page.list</field>
+        <field name="model">drip.landing.page</field>
+        <field name="arch" type="xml">
+            <list string="Landing Pages">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="page_type"/>
+                <field name="slug"/>
+                <field name="client_code" optional="show"/>
+                <field name="public_url" widget="url"/>
+                <field name="view_count"/>
+                <field name="submission_count"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_landing_page_form" model="ir.ui.view">
+        <field name="name">drip.landing.page.form</field>
+        <field name="model">drip.landing.page</field>
+        <field name="arch" type="xml">
+            <form string="Landing Page">
+                <header>
+                    <button name="action_open_public_url" type="object" string="Open Live Page" class="btn-primary"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_submissions" type="object" class="oe_stat_button" icon="fa-list-alt">
+                            <field name="submission_count" widget="statinfo" string="Submissions"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1>
+                            <field name="name" placeholder="e.g. Invite Family Member"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Routing &amp; URL">
+                            <field name="page_type"/>
+                            <field name="slug"/>
+                            <field name="client_code" placeholder="Optional ?client= override"/>
+                            <field name="custom_base_url" placeholder="e.g. https://info.vhealth-teladochealth.com"/>
+                            <field name="public_url" widget="url" readonly="1"/>
+                            <field name="active"/>
+                        </group>
+                        <group string="Page Details &amp; Stats">
+                            <field name="hero_title"/>
+                            <field name="hero_subtitle"/>
+                            <field name="view_count"/>
+                            <field name="sequence"/>
+                        </group>
+                    </group>
+
+                    <notebook>
+                        <page string="Page Content (English)" name="content_en">
+                            <field name="body_html"/>
+                        </page>
+                        <page string="Page Content (Spanish)" name="content_es">
+                            <field name="body_html_es"/>
+                        </page>
+                        <page string="Family Invite Form Settings" name="invite_settings" invisible="page_type != 'invite_family'">
+                            <group>
+                                <group>
+                                    <field name="privacy_policy_url" widget="url"/>
+                                    <field name="form_heading_primary"/>
+                                    <field name="form_heading_dependent"/>
+                                    <field name="submit_button_label"/>
+                                </group>
+                                <group>
+                                    <field name="auto_send_invite_email"/>
+                                    <field name="family_invite_template_id"/>
+                                    <field name="thank_you_title"/>
+                                </group>
+                            </group>
+                            <group string="Confirmation Message">
+                                <field name="thank_you_message" nolabel="1"/>
+                            </group>
+                        </page>
+                        <page string="Stop Register Workflow" name="stop_register_settings" invisible="page_type != 'stop_register'">
+                            <group>
+                                <field name="stop_register_update_fields"/>
+                                <field name="stop_register_list_ids" widget="many2many_tags"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_landing_page" model="ir.actions.act_window">
+        <field name="name">Landing Pages</field>
+        <field name="res_model">drip.landing.page</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="view_drip_landing_submission_list" model="ir.ui.view">
+        <field name="name">drip.landing.submission.list</field>
+        <field name="model">drip.landing.submission</field>
+        <field name="arch" type="xml">
+            <list string="Landing Page Submissions &amp; Triggers" create="false" edit="false">
+                <field name="create_date"/>
+                <field name="landing_page_id"/>
+                <field name="submission_type"/>
+                <field name="primary_first_name"/>
+                <field name="primary_email"/>
+                <field name="dependent_first_name" optional="show"/>
+                <field name="dependent_email" optional="show"/>
+                <field name="dependent_phone" optional="hide"/>
+                <field name="consent_given" optional="show"/>
+                <field name="client_param" optional="show"/>
+                <field name="invite_mailing_id" optional="show"/>
+                <field name="state"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_landing_submission_form" model="ir.ui.view">
+        <field name="name">drip.landing.submission.form</field>
+        <field name="model">drip.landing.submission</field>
+        <field name="arch" type="xml">
+            <form string="Landing Page Submission" create="false" edit="false">
+                <sheet>
+                    <group>
+                        <group string="Event">
+                            <field name="landing_page_id"/>
+                            <field name="submission_type"/>
+                            <field name="state"/>
+                            <field name="client_param"/>
+                            <field name="source_url" widget="url"/>
+                            <field name="invite_mailing_id"/>
+                        </group>
+                        <group string="Primary Contact">
+                            <field name="primary_contact_id"/>
+                            <field name="primary_first_name"/>
+                            <field name="primary_email"/>
+                        </group>
+                    </group>
+                    <group string="Invited Family Member" invisible="submission_type != 'invite_family'">
+                        <group>
+                            <field name="dependent_contact_id"/>
+                            <field name="dependent_first_name"/>
+                        </group>
+                        <group>
+                            <field name="dependent_email"/>
+                            <field name="dependent_phone"/>
+                            <field name="consent_given"/>
+                        </group>
+                    </group>
+                    <field name="error_message" invisible="not error_message"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_drip_landing_submission" model="ir.actions.act_window">
+        <field name="name">Landing Page Submissions</field>
+        <field name="res_model">drip.landing.submission</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

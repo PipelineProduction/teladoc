@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+from urllib.parse import quote_plus
 from odoo import api, fields, models
 
 
@@ -204,3 +207,38 @@ class MailingContact(models.Model):
         """Auto-clean orphaned legacy views from uninstalled vhealth module before parsing."""
         self.env["drip.setup.wizard"].sudo()._ensure_clean_legacy_views()
         return super().get_views(views, options=options)
+
+    def _get_landing_token(self):
+        """Return a deterministic HMAC-SHA256 token for signing landing-page links for this contact."""
+        self.ensure_one()
+        secret = (self.env["ir.config_parameter"].sudo().get_param("database.secret") or "drip-landing-secret").encode("utf-8")
+        msg = f"drip_lp:{self.id}".encode("utf-8")
+        return hmac.new(secret, msg, hashlib.sha256).hexdigest()[:32]
+
+    def _verify_landing_token(self, token):
+        self.ensure_one()
+        if not token:
+            return False
+        return hmac.compare_digest(self._get_landing_token(), str(token).strip())
+
+    def _get_landing_url(self, page_type, fallback_slug, client=None):
+        self.ensure_one()
+        Page = self.env["drip.landing.page"].sudo()
+        client_val = (client if client is not None else (self.x_studio_sub_client or self.x_studio_client or "")).strip()
+        page = Page._find_page(page_type=page_type, client_code=client_val)
+        if page:
+            return page._build_public_url(contact=self, client=client_val or None)
+        base = (self.env["ir.config_parameter"].sudo().get_param("web.base.url") or "").strip().rstrip("/")
+        path = f"/vhealth/{fallback_slug}?cid={self.id}&tok={self._get_landing_token()}"
+        if client_val:
+            path += f"&client={quote_plus(client_val)}"
+        return f"{base}{path}" if base else path
+
+    def get_stop_register_url(self):
+        return self._get_landing_url("stop_register", "stop-register")
+
+    def get_family_invite_url(self, client=None):
+        return self._get_landing_url("invite_family", "invite-family", client=client)
+
+    def get_info_landing_url(self, client=None):
+        return self._get_landing_url("info", "info", client=client)

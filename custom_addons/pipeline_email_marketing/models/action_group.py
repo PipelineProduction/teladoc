@@ -49,8 +49,8 @@ class DripActionGroup(models.Model):
     )
     exclusion_domain = fields.Char(
         string="Eligible Contact Filter Domain",
-        default="[('x_studio_app_registered', '!=', 'Yes')]",
-        help="Additional Odoo domain applied to recipients when Apply Exclusion Filter is enabled (e.g. [('x_studio_app_registered', '!=', 'Yes')]).",
+        default="[('x_studio_app_registered', '!=', 'Yes'), ('x_studio_not_registered_anymore', '!=', True)]",
+        help="Additional Odoo domain applied to recipients when Apply Exclusion Filter is enabled (e.g. [('x_studio_app_registered', '!=', 'Yes'), ('x_studio_not_registered_anymore', '!=', True)]).",
     )
     default_email_from = fields.Char(
         string="Default Email From",

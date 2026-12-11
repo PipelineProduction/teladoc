@@ -11,6 +11,22 @@ from .mailing_contact import normalize_aetna_language as _normalize_language
 _logger = logging.getLogger(__name__)
 
 
+def _decode_bytes(data):
+    if data[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
+        raise UserError(_("The uploaded file appears to be an Excel/ZIP archive (.xlsx), not a CSV file. Please export it as CSV and re-upload."))
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
+    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return data.decode("utf-8", errors="replace")
+
+
 def _decode_binary_to_text(binary):
     if not binary:
         return ""
@@ -34,42 +50,40 @@ def _decode_binary_to_text(binary):
         raw = raw.split(b",", 1)[1]
 
     if b"," in raw or b";" in raw:
-        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-            try:
-                return raw.decode(enc)
-            except UnicodeDecodeError:
-                continue
-        return raw.decode("utf-8", errors="replace")
+        return _decode_bytes(raw)
 
     try:
         decoded = base64.b64decode(raw.strip())
-        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-            try:
-                return decoded.decode(enc)
-            except UnicodeDecodeError:
-                continue
+        return _decode_bytes(decoded)
+    except UserError:
+        raise
     except Exception:
         pass
 
-    for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
+    return _decode_bytes(raw)
 
 
 def _read_csv(binary):
     try:
         text = _decode_binary_to_text(binary)
+    except UserError:
+        raise
     except Exception as exc:
         raise UserError(_("Could not decode CSV: %s") % exc)
     if not text:
         raise UserError(_("The CSV file is empty."))
-    reader = csv.DictReader(io.StringIO(text))
-    if not reader.fieldnames:
-        raise UserError(_("CSV has no header row."))
-    return [{(k or "").strip(): (v or "").strip() for k, v in row.items()} for row in reader]
+    if csv.field_size_limit() < 10 * 1024 * 1024:
+        csv.field_size_limit(10 * 1024 * 1024)
+    try:
+        reader = csv.DictReader(io.StringIO(text, newline=""))
+        if not reader.fieldnames:
+            raise UserError(_("CSV has no header row."))
+        return [
+            {(k or "").strip(): (v or "").strip() for k, v in row.items() if k is not None}
+            for row in reader
+        ]
+    except csv.Error as exc:
+        raise UserError(_("Could not parse CSV: %s") % exc)
 
 
 def _get(row, *keys):
@@ -152,22 +166,52 @@ def _resolve_country(env, raw_country):
     return Country.browse()
 
 
-def _product_lookup_candidates(raw_token):
-    token = (raw_token or "").strip()
-    if not token:
+def _product_candidates(code):
+    """Generate ordered normalized lookup candidates for a single CSV product code."""
+    clean = (code or "").strip()
+    if not clean:
         return []
-    candidates = [token]
-    if "-" in token:
-        stripped = token.split("-", 1)[1].strip()
-        if stripped and stripped not in candidates:
-            candidates.append(stripped)
-        tail = token.rsplit("-", 1)[-1].strip()
-        if tail and tail not in candidates:
-            candidates.append(tail)
-    return candidates
+    candidates = [clean]
+    # Support Odoo display_name exports such as "002 (prod-002)"
+    paren = re.match(r"^(.+?)\s*\(([^)]+)\)$", clean)
+    if paren:
+        candidates.extend([paren.group(2).strip(), paren.group(1).strip()])
+
+    expanded = []
+    for cand in candidates:
+        if cand and cand not in expanded:
+            expanded.append(cand)
+        # Strip client prefix before prod- (e.g. "aetna-prod-002" -> "prod-002")
+        m_prod = re.match(r"^[a-z0-9_]+-(prod-.+)$", cand, re.I)
+        if m_prod:
+            stripped_prod = m_prod.group(1).strip()
+            if stripped_prod not in expanded:
+                expanded.append(stripped_prod)
+        # Extract short code after prod- or trailing hyphen (e.g. "aetna-prod-002" -> "002")
+        m_short = re.match(r"^(?:[a-z0-9_]+-)*prod-([a-z0-9_]+)$", cand, re.I)
+        if m_short:
+            short = m_short.group(1).strip()
+            if short not in expanded:
+                expanded.append(short)
+        elif "-" in cand and " " not in cand and ")" not in cand:
+            stripped = cand.split("-", 1)[1].strip()
+            if stripped and stripped not in expanded:
+                expanded.append(stripped)
+            tail = cand.rsplit("-", 1)[-1].strip()
+            if tail and tail not in expanded:
+                expanded.append(tail)
+        if cand.isdigit() and len(cand) < 3:
+            padded = cand.zfill(3)
+            if padded not in expanded:
+                expanded.append(padded)
+            prod_padded = f"prod-{padded}"
+            if prod_padded not in expanded:
+                expanded.append(prod_padded)
+    return expanded
 
 
 def _resolve_product_mappings(env, product_raw, cohort="", create_missing=False):
+    """Resolve comma/semicolon-separated product codes to the x_studio_products_2 comodel."""
     Contact = env["mailing.contact"].sudo()
     target_model = (
         Contact._fields["x_studio_products_2"].comodel_name
@@ -183,7 +227,8 @@ def _resolve_product_mappings(env, product_raw, cohort="", create_missing=False)
     matched = Product
     for raw_code in [c.strip() for c in re.split(r"[,;]+", product_raw) if c.strip()]:
         found = Product
-        for cand in _product_lookup_candidates(raw_code):
+        cands = _product_candidates(raw_code)
+        for cand in cands:
             if val_field:
                 dom = ["|", (val_field, "=ilike", cand), (name_field, "=ilike", cand)]
             else:
@@ -191,6 +236,14 @@ def _resolve_product_mappings(env, product_raw, cohort="", create_missing=False)
             found = Product.search(dom, limit=1)
             if found:
                 break
+        if not found and val_field:
+            for cand in cands:
+                found = Product.search(
+                    ["|", (val_field, "=ilike", f"%-{cand}"), (val_field, "=ilike", f"%-prod-{cand}")],
+                    limit=1,
+                )
+                if found:
+                    break
         if not found and create_missing:
             create_vals = {name_field: raw_code}
             if val_field:
@@ -281,13 +334,15 @@ class DripEligibilityImport(models.Model):
                         country_rec = _resolve_country(self.env, country)
                         sub_client = _get(row, "x_studio_sub_client", "sub-client", "sub_client", "sub client", "company name")
                         sub_group = _get(row, "x_studio_sub_group", "sub group", "sub_group")
-                        product_raw = _get(row, "products", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        product_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         is_unsub = _get(row, "isunsub", "unsubscribed", "opt_out").lower() in ("1", "true", "yes")
 
                         products = _resolve_product_mappings(self.env, product_raw, cohort=cohort)
-                        for p in products:
-                            if not cohort and getattr(p, "cohort_name", False):
-                                cohort = p.cohort_name
+                        if not cohort:
+                            for p in products:
+                                if getattr(p, "cohort_name", False):
+                                    cohort = p.cohort_name
+                                    break
 
                         vals = {
                             "name": name,
@@ -659,13 +714,17 @@ class DripGlobalContactImport(models.Model):
                         country_rec = _resolve_country(self.env, country_raw)
 
                         cohort = _get(row, "cohort group", "cohort_group", "cohort", "x_studio_cohort_group")
-                        product_raw = _get(row, "products", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
+                        product_raw = _get(row, "products", "product code", "product_code", "product", "x_drip_product_ids", "x_studio_products_2")
                         products = _resolve_product_mappings(
                             self.env,
                             product_raw,
                             cohort=cohort,
                             create_missing=rec.create_missing_products,
                         )
+                        if not cohort and products:
+                            cohorts = [p.cohort_name for p in products if getattr(p, "cohort_name", False)]
+                            if cohorts:
+                                cohort = " + ".join(dict.fromkeys(cohorts))
 
                         lang_raw = _get(row, "aetna language", "language", "preferred_language", "x_studio_aetna_language")
                         access_code = _get(row, "aetna - access code", "access code", "access_code", "x_studio_aetna_access_code")

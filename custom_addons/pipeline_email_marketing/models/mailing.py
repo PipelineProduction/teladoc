@@ -382,6 +382,33 @@ def _rebuild_clean_body_html_sql(env, rec):
     return False
 
 
+_SHARPSPRING_LP_LINK_RE = re.compile(
+    r"""(?P<prefix>\bhref\s*=\s*)(?P<quote>["'])https?://info\.vhealth-teladochealth\.com(?P<path>/[^"'?#]*)?(?P<query>\?[^"'#]*)?(?P<frag>#[^"']*)?(?P=quote)""",
+    re.IGNORECASE,
+)
+
+
+def _rewrite_sharpspring_landing_links(html, contact):
+    """Replace legacy SharpSpring info.vhealth-teladochealth.com URLs with signed Odoo landing URLs."""
+    if not html or not contact or "info.vhealth-teladochealth.com" not in html.lower():
+        return html
+
+    def _replace(match):
+        path = (match.group("path") or "/").strip().lower().rstrip("/")
+        query_str = match.group("query") or ""
+        params = urllib.parse.parse_qs(query_str.lstrip("?"), keep_blank_values=False)
+        client_val = (params.get("client") or [None])[0]
+        if "stop-register" in path:
+            target = contact.get_stop_register_url()
+        elif "invite" in path:
+            target = contact.get_family_invite_url(client=client_val)
+        else:
+            target = contact.get_info_landing_url(client=client_val)
+        return f"{match.group('prefix')}{match.group('quote')}{target}{match.group('quote')}"
+
+    return _SHARPSPRING_LP_LINK_RE.sub(_replace, html)
+
+
 def fix_odoo_email_html_for_gmail(html):
     if not html:
         return html
@@ -509,9 +536,21 @@ class MailingMailing(models.Model):
                     base_url = raw_base
             except Exception:
                 base_url = ""
+            contacts_by_id = {}
+            if res_ids and any(m.mailing_model_real == "mailing.contact" for m in self):
+                try:
+                    contacts_by_id = {
+                        c.id: c
+                        for c in self.env["mailing.contact"].sudo().browse(list(res_ids)).exists()
+                    }
+                except Exception:
+                    contacts_by_id = {}
             for rec_id, val in list(res.items()):
                 if isinstance(val, str):
                     hardened = fix_odoo_email_html_for_gmail(val)
+                    contact_rec = contacts_by_id.get(rec_id)
+                    if contact_rec:
+                        hardened = _rewrite_sharpspring_landing_links(hardened, contact_rec)
                     if base_url and ('"/pipeline_email_marketing/static/' in hardened or "'/pipeline_email_marketing/static/" in hardened):
                         hardened = _RELATIVE_STATIC_SRC_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}{base_url}{m.group(3)}{m.group(4)}", hardened)
                     res[rec_id] = hardened

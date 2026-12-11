@@ -1208,3 +1208,171 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertEqual(bounced.message_bounce, 1)
         self.assertEqual(bounced.country_id.code, "HK")
         self.assertTrue(bounced.is_blacklisted)
+
+    def test_global_contact_import_cr_newlines_and_extra_columns(self):
+        Contact = self.env["mailing.contact"]
+        GlobalImp = self.env["drip.global.contact.import"]
+
+        # Classic Mac CR-only line endings, quoted CR inside a field, and extra trailing column
+        cr_csv = (
+            "First Name,Last Name,Email,Country\r"
+            "\"Alice\rAnn\",Smith,alice.cr@example.com,USA,extra_col\r"
+            "Bob,Jones,bob.cr@example.com,UK\r"
+        )
+        imp = GlobalImp.create({
+            "name": "CR Line Ending Test",
+            "import_file": base64.b64encode(cr_csv.encode("utf-8")).decode("ascii"),
+            "import_filename": "mac_export.csv",
+        })
+        imp.action_process_import()
+
+        self.assertEqual(imp.import_status, "completed")
+        self.assertEqual(imp.created_contacts, 2)
+        self.assertEqual(imp.error_records, 0)
+        alice = Contact.search([("email", "=", "alice.cr@example.com")], limit=1)
+        self.assertTrue(alice)
+        self.assertEqual(alice.country_id.code, "US")
+        bob = Contact.search([("email", "=", "bob.cr@example.com")], limit=1)
+        self.assertTrue(bob)
+        self.assertEqual(bob.country_id.code, "GB")
+
+    def test_global_contact_import_product_mapping_prefix_variants(self):
+        Contact = self.env["mailing.contact"]
+        Product = self.env["drip.product.mapping"]
+        GlobalImp = self.env["drip.global.contact.import"]
+
+        p002 = Product.create({"name": "002", "product_value": "prod-002", "cohort_name": "TH"})
+        p007 = Product.create({"name": "Aetna 007", "product_value": "aetna-prod-007", "cohort_name": "PC"})
+
+        csv_body = (
+            "First Name,Last Name,Email,Country,Products,Cohort Group\n"
+            "Liam,Carter,liam.carter@example.com,Colombia,aetna-prod-002,TH\n"
+            "Nora,Grant,nora.grant@example.com,USA,prod-007,\n"
+        )
+        imp = GlobalImp.create({
+            "name": "Product Prefix Variant Test",
+            "import_file": base64.b64encode(csv_body.encode("utf-8")).decode("ascii"),
+            "import_filename": "products_prefix.csv",
+            "create_missing_products": True,
+        })
+        imp.action_process_import()
+
+        self.assertEqual(imp.import_status, "completed")
+        self.assertEqual(imp.created_contacts, 2)
+        liam = Contact.search([("email", "=", "liam.carter@example.com")], limit=1)
+        self.assertIn(p002, liam.x_studio_products_2)
+        self.assertFalse(Product.search([("product_value", "=", "aetna-prod-002")]))
+
+        nora = Contact.search([("email", "=", "nora.grant@example.com")], limit=1)
+        self.assertIn(p007, nora.x_studio_products_2)
+        self.assertEqual(nora.x_studio_cohort_group, "PC")
+
+    def test_landing_pages_stop_register_and_family_invite(self):
+        from ..models.mailing import _rewrite_sharpspring_landing_links
+
+        Page = self.env["drip.landing.page"]
+        Rule = self.env["drip.mailing.list.rule"]
+        Contact = self.env["mailing.contact"]
+        Product = self.env["drip.product.mapping"]
+        Mailing = self.env["mailing.mailing"]
+
+        Page._ensure_default_landing_pages_and_rules()
+        self.assertTrue(Page.search([("slug", "=", "info")]))
+        invite_page = Page.search([("slug", "=", "invite-family")], limit=1)
+        stop_page = Page.search([("slug", "=", "stop-register")], limit=1)
+        self.assertTrue(invite_page)
+        self.assertTrue(stop_page)
+        self.assertEqual(invite_page.privacy_policy_url, "https://vhealth-teladochealth.com/en/disclaimer")
+
+        already_rule = Rule.search([("name", "=", "Members who are already registered (work/personal)")], limit=1)
+        self.assertTrue(already_rule)
+        self.assertIn("x_studio_are_you_registered_with_vhealth_by_aetna", already_rule.filter_domain)
+
+        prod = Product.create({"name": "002", "product_value": "prod-002", "cohort_name": "TH"})
+        primary = Contact.create({
+            "name": "Liam Carter",
+            "first_name": "Liam",
+            "email": "liam.primary@example.com",
+            "x_studio_first_name": "Liam",
+            "x_studio_client": "Aetna",
+            "x_studio_sub_client": "McDermott",
+            "x_studio_aetna_access_code": "503540474",
+            "x_studio_cohort_group": "TH",
+            "x_studio_aetna_language": "Spanish",
+            "x_studio_products_2": [(4, prod.id)],
+        })
+
+        # Signed token & legacy URL rewriting
+        tok = primary._get_landing_token()
+        self.assertTrue(primary._verify_landing_token(tok))
+        self.assertFalse(primary._verify_landing_token("bad-token"))
+        rewritten = _rewrite_sharpspring_landing_links(
+            '<a href="https://info.vhealth-teladochealth.com/stop-register/">Stop</a>'
+            '<a href="https://info.vhealth-teladochealth.com/invite?client=iseglobal">Invite</a>',
+            primary,
+        )
+        self.assertIn("/vhealth/stop-register", rewritten)
+        self.assertIn("/vhealth/invite-family", rewritten)
+        self.assertIn(f"cid={primary.id}", rewritten)
+        self.assertIn("client=iseglobal", rewritten)
+
+        # Stop Register workflow updates all fields & lists
+        stop_sub = stop_page._process_stop_register(primary, source_url=primary.get_stop_register_url())
+        self.assertEqual(stop_sub.state, "done")
+        self.assertEqual(primary.x_studio_app_registered, "Yes")
+        self.assertEqual(primary.x_studio_app_unique_registered, "Yes")
+        self.assertEqual(primary.x_studio_are_you_registered_with_vhealth_by_aetna, "Yes")
+        self.assertTrue(primary.x_studio_not_registered_anymore)
+        list_names = primary.list_ids.mapped("name")
+        self.assertIn("Members who are already registered (work/personal)", list_names)
+        self.assertIn("All REGISTERED members", list_names)
+
+        # Family Invite submission requires explicit consent
+        with self.assertRaises(ValidationError):
+            invite_page._process_family_invite_submission({
+                "primary_first_name": "Liam",
+                "primary_email": "liam.primary@example.com",
+                "dependent_first_name": "Maya",
+                "dependent_email": "maya.dep@example.com",
+                "consent": False,
+            })
+
+        # Valid Family Invite submission creates dependent, inherits access code/products, & creates family_invite mailing
+        invite_tmpl = Mailing.create({
+            "subject": "vHealth Worldwide - Family Invited",
+            "is_template": True,
+            "drip_report_category": "family_invite",
+            "body_arch": "<p>Welcome <t t-out='object.x_studio_first_name'/></p>",
+            "body_html": "<p>Welcome <t t-out='object.x_studio_first_name'/></p>",
+        })
+        invite_page.write({"family_invite_template_id": invite_tmpl.id})
+        inv_sub = invite_page._process_family_invite_submission(
+            {
+                "primary_first_name": "Liam",
+                "primary_email": "liam.primary@example.com",
+                "dependent_first_name": "Maya",
+                "dependent_email": "maya.dep@example.com",
+                "dependent_phone": "+15551234567",
+                "consent": True,
+            },
+            source_url="https://teladoc.skysize.io/vhealth/invite-family?client=iseglobal",
+            client_param="iseglobal",
+            primary_contact=primary,
+        )
+        self.assertEqual(inv_sub.state, "done")
+        self.assertTrue(inv_sub.invite_mailing_id)
+        self.assertEqual(inv_sub.invite_mailing_id.drip_report_category, "family_invite")
+
+        dep = inv_sub.dependent_contact_id
+        self.assertTrue(dep)
+        self.assertEqual(dep.email, "maya.dep@example.com")
+        self.assertEqual(dep.x_studio_primary_member_first_name, "Liam")
+        self.assertTrue(dep.x_studio_is_dependent_from_invite_form)
+        self.assertEqual(dep.x_studio_member_type, "Dependent")
+        self.assertEqual(dep.x_studio_family_member_explicit_consent_1, "I Consent")
+        self.assertEqual(dep.x_studio_aetna_access_code, "503540474")
+        self.assertEqual(dep.x_studio_aetna_language, "Spanish")
+        self.assertIn(prod, dep.x_studio_products_2)
+        self.assertEqual(dep.x_studio_family_invite_form_url, "https://teladoc.skysize.io/vhealth/invite-family?client=iseglobal")
+        self.assertEqual(primary.x_studio_dependent_email, "maya.dep@example.com")
+        self.assertEqual(primary.x_studio_dependent_first_name, "Maya")

@@ -39,6 +39,8 @@ Key Features & Capabilities:
         "views/mailing_list_views.xml",
         "views/setup_wizard_views.xml",
         "views/reporting_views.xml",
+        "views/landing_page_templates.xml",
+        "views/landing_page_views.xml",
         "views/menus.xml",
         "data/upgrade_cleanup.xml",
     ],

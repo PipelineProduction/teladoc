@@ -170,6 +170,18 @@ class DripSetupWizard(models.TransientModel):
         )
         notes.append(f"Registered List Rule '{self.registered_list_name}': {'created' if created else 'updated'}")
 
+        already_reg_domain = "[('x_studio_are_you_registered_with_vhealth_by_aetna', '=', 'Yes'), ('x_studio_client', '=', 'Aetna')]"
+        _already_reg_rule, created = self._ensure_list_rule(
+            "Members who are already registered (work/personal)",
+            "Members who are already registered (work/personal)",
+            already_reg_domain,
+            seq=25,
+            require_active=False,
+            auto_import=True,
+            sync_removals=True,
+        )
+        notes.append(f"Already Registered List Rule: {'created' if created else 'updated'}")
+
         # 2. Product & Cohort Mappings + per-cohort List Rules
         seq = 10
         cohort_seen = {}
@@ -220,7 +232,7 @@ class DripSetupWizard(models.TransientModel):
                 "code": "onboarding_launch",
                 "report_category": "launch",
                 "exclude_registered": True,
-                "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes')]",
+                "exclusion_domain": "[('x_studio_app_registered', '!=', 'Yes'), ('x_studio_not_registered_anymore', '!=', True)]",
                 "description": _("Multi-step launch drip sequence excluding registered contacts."),
             })
 
@@ -493,6 +505,12 @@ class DripSetupWizard(models.TransientModel):
                     restored += 1
             if restored:
                 _logger.info("Rebuilt clean QWeb Gmail body_html from body_arch on %d mailing record(s).", restored)
+
+        if "drip.landing.page" in self.env:
+            try:
+                self.env["drip.landing.page"].sudo()._ensure_default_landing_pages_and_rules()
+            except Exception as exc:
+                _logger.warning("Default landing page seeding skipped: %s", exc)
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):
