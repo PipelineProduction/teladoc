@@ -7,6 +7,7 @@ from . import action_group
 from . import action_group_schedule
 from . import mailing
 from . import mailing_list
+from . import landing_page
 from . import reporting_robot_rule
 from . import reporting_group_baseline
 from . import reporting_subject_mapping

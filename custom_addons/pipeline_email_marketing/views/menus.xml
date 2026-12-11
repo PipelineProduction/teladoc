@@ -43,6 +43,23 @@
                   sequence="20"/>
     </menuitem>
 
+    <menuitem id="menu_drip_landing_category"
+              name="Landing Pages"
+              parent="menu_drip_process_root"
+              sequence="15"/>
+
+    <menuitem id="menu_drip_landing_pages"
+              name="Landing Pages &amp; Forms"
+              parent="menu_drip_landing_category"
+              action="action_drip_landing_page"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_landing_submissions"
+              name="Submissions &amp; Triggers"
+              parent="menu_drip_landing_category"
+              action="action_drip_landing_submission"
+              sequence="20"/>
+
     <menuitem id="menu_drip_model_category"
               name="Mappings"
               parent="menu_drip_process_root"
