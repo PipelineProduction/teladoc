@@ -2,6 +2,7 @@ import hashlib
 import hmac
 from urllib.parse import quote_plus
 from odoo import api, fields, models
+from .config_utils import get_config_param
 
 
 def normalize_aetna_language(value):
@@ -211,7 +212,7 @@ class MailingContact(models.Model):
     def _get_landing_token(self):
         """Return a deterministic HMAC-SHA256 token for signing landing-page links for this contact."""
         self.ensure_one()
-        secret = (self.env["ir.config_parameter"].sudo().get_param("database.secret") or "drip-landing-secret").encode("utf-8")
+        secret = (get_config_param(self.env, "database.secret", "drip-landing-secret") or "drip-landing-secret").encode("utf-8")
         msg = f"drip_lp:{self.id}".encode("utf-8")
         return hmac.new(secret, msg, hashlib.sha256).hexdigest()[:32]
 
@@ -228,7 +229,7 @@ class MailingContact(models.Model):
         page = Page._find_page(page_type=page_type, client_code=client_val)
         if page:
             return page._build_public_url(contact=self, client=client_val or None)
-        base = (self.env["ir.config_parameter"].sudo().get_param("web.base.url") or "").strip().rstrip("/")
+        base = (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
         path = f"/vhealth/{fallback_slug}?cid={self.id}&tok={self._get_landing_token()}"
         if client_val:
             path += f"&client={quote_plus(client_val)}"

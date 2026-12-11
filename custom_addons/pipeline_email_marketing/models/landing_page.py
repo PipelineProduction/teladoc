@@ -6,6 +6,7 @@ from urllib.parse import quote_plus
 
 from odoo import api, fields, models, tools, _
 from odoo.exceptions import UserError, ValidationError
+from .config_utils import get_config_param
 from .imports import _get_or_create_list
 
 _logger = logging.getLogger(__name__)
@@ -341,8 +342,7 @@ class DripLandingPage(models.Model):
         custom = (self.custom_base_url or "").strip().rstrip("/")
         if custom and custom.startswith(("http://", "https://")):
             return custom
-        ICP = self.env["ir.config_parameter"].sudo()
-        return (ICP.get_param("web.base.url") or "").strip().rstrip("/")
+        return (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
 
     def _build_public_url(self, contact=None, client=None):
         self.ensure_one()
@@ -362,8 +362,7 @@ class DripLandingPage(models.Model):
 
     @api.depends("slug", "client_code", "custom_base_url")
     def _compute_public_url(self):
-        ICP = self.env["ir.config_parameter"].sudo()
-        base_default = (ICP.get_param("web.base.url") or "").strip().rstrip("/")
+        base_default = (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
         for rec in self:
             base = (rec.custom_base_url or "").strip().rstrip("/")
             if not base.startswith(("http://", "https://")):

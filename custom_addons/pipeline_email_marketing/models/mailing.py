@@ -4,6 +4,7 @@ import re
 import urllib.parse
 from odoo import fields, models, _
 from .action_group import REPORT_CATEGORY_SELECTION
+from .config_utils import get_config_param
 from .mailing_contact import normalize_aetna_language
 
 _logger = logging.getLogger(__name__)
@@ -530,8 +531,7 @@ class MailingMailing(models.Model):
         if field == "body_html" and isinstance(res, dict):
             base_url = ""
             try:
-                ICP = self.env["ir.config_parameter"].sudo()
-                raw_base = (ICP.get_param("web.base.url") or "").strip().rstrip("/")
+                raw_base = (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
                 if raw_base.startswith(("http://", "https://")) and "localhost" not in raw_base and "127.0.0.1" not in raw_base:
                     base_url = raw_base
             except Exception:

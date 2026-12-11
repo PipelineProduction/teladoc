@@ -68,7 +68,8 @@ class DripLandingPageController(http.Controller):
 
         if request.httprequest.method == "GET":
             try:
-                page.write({"view_count": (page.view_count or 0) + 1})
+                with request.env.cr.savepoint():
+                    page.write({"view_count": (page.view_count or 0) + 1})
             except Exception:
                 pass
 

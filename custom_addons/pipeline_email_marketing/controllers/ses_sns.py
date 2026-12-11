@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 from odoo import http
 from odoo.http import request
 
+from ..models.config_utils import get_config_param
 from ..models.ses_webhook import (
     SES_PARAM_TOKEN,
     SES_PARAM_VERIFY_SIG,
@@ -91,7 +92,7 @@ class AwsSesSnsController(http.Controller):
     )
     def receive_aws_ses_sns(self, **kwargs):
         env = request.env
-        expected_token = (env["ir.config_parameter"].sudo().get_param(SES_PARAM_TOKEN) or "").strip()
+        expected_token = (get_config_param(env, SES_PARAM_TOKEN) or "").strip()
         if expected_token:
             provided = (
                 kwargs.get("token")

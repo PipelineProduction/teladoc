@@ -7,6 +7,7 @@ import requests
 
 from odoo import api, fields, models, tools, _
 from odoo.exceptions import UserError
+from .config_utils import get_config_param, set_config_param
 
 _logger = logging.getLogger(__name__)
 
@@ -35,7 +36,7 @@ def _parse_iso_dt(raw_val):
 
 
 def _bool_param(env, key, default=True):
-    raw = env["ir.config_parameter"].sudo().get_param(key)
+    raw = get_config_param(env, key, default=None)
     if raw is None or raw == "":
         return default
     return str(raw).strip().lower() not in ("0", "false", "no", "off")
@@ -75,7 +76,7 @@ class MailMailSES(models.Model):
         email_list = super()._prepare_outgoing_list(mail_server=mail_server, doc_to_followers=doc_to_followers)
         if not self.mailing_id:
             return email_list
-        conf_set = (self.env["ir.config_parameter"].sudo().get_param(SES_PARAM_CONF_SET) or "").strip()
+        conf_set = (get_config_param(self.env, SES_PARAM_CONF_SET) or "").strip()
         trace_id = self.mailing_trace_ids[0].id if self.mailing_trace_ids else False
         for email_values in email_list:
             headers = email_values.setdefault("headers", {})
@@ -241,7 +242,7 @@ class DripSesEventLog(models.Model):
 
     @api.model
     def _is_topic_allowed(self, topic_arn):
-        allowed_raw = (self.env["ir.config_parameter"].sudo().get_param(SES_PARAM_TOPIC_ARN) or "").strip()
+        allowed_raw = (get_config_param(self.env, SES_PARAM_TOPIC_ARN) or "").strip()
         if not allowed_raw:
             return True
         allowed = {t.strip() for t in allowed_raw.split(",") if t.strip()}
@@ -494,16 +495,15 @@ class DripSesSettingsWizard(models.TransientModel):
     @api.model
     def default_get(self, fields_list):
         vals = super().default_get(fields_list)
-        ICP = self.env["ir.config_parameter"].sudo()
-        base_url = (ICP.get_param("web.base.url") or "").strip().rstrip("/")
-        token = (ICP.get_param(SES_PARAM_TOKEN) or "").strip()
+        base_url = (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
+        token = (get_config_param(self.env, SES_PARAM_TOKEN) or "").strip()
         endpoint = f"{base_url}/pipeline_email_marketing/aws_ses/sns" if base_url else "/pipeline_email_marketing/aws_ses/sns"
         if token:
             endpoint = f"{endpoint}?token={token}"
         vals.update({
             "webhook_url": endpoint,
-            "ses_configuration_set": ICP.get_param(SES_PARAM_CONF_SET) or "",
-            "ses_allowed_topic_arn": ICP.get_param(SES_PARAM_TOPIC_ARN) or "",
+            "ses_configuration_set": get_config_param(self.env, SES_PARAM_CONF_SET) or "",
+            "ses_allowed_topic_arn": get_config_param(self.env, SES_PARAM_TOPIC_ARN) or "",
             "ses_webhook_token": token,
             "ses_verify_signature": _bool_param(self.env, SES_PARAM_VERIFY_SIG, default=True),
             "ses_auto_confirm_subscription": _bool_param(self.env, SES_PARAM_AUTO_CONFIRM, default=True),
@@ -515,8 +515,7 @@ class DripSesSettingsWizard(models.TransientModel):
     def action_generate_token(self):
         self.ensure_one()
         self.ses_webhook_token = secrets.token_urlsafe(24)
-        ICP = self.env["ir.config_parameter"].sudo()
-        base_url = (ICP.get_param("web.base.url") or "").strip().rstrip("/")
+        base_url = (get_config_param(self.env, "web.base.url") or "").strip().rstrip("/")
         endpoint = f"{base_url}/pipeline_email_marketing/aws_ses/sns" if base_url else "/pipeline_email_marketing/aws_ses/sns"
         self.webhook_url = f"{endpoint}?token={self.ses_webhook_token}"
         return {
@@ -529,12 +528,11 @@ class DripSesSettingsWizard(models.TransientModel):
 
     def action_save_settings(self):
         self.ensure_one()
-        ICP = self.env["ir.config_parameter"].sudo()
-        ICP.set_param(SES_PARAM_CONF_SET, (self.ses_configuration_set or "").strip())
-        ICP.set_param(SES_PARAM_TOPIC_ARN, (self.ses_allowed_topic_arn or "").strip())
-        ICP.set_param(SES_PARAM_TOKEN, (self.ses_webhook_token or "").strip())
-        ICP.set_param(SES_PARAM_VERIFY_SIG, "True" if self.ses_verify_signature else "False")
-        ICP.set_param(SES_PARAM_AUTO_CONFIRM, "True" if self.ses_auto_confirm_subscription else "False")
-        ICP.set_param(SES_PARAM_BLACKLIST_HARD, "True" if self.ses_auto_blacklist_hard_bounce else "False")
-        ICP.set_param(SES_PARAM_OPTOUT_COMPLAINT, "True" if self.ses_auto_optout_complaint else "False")
+        set_config_param(self.env, SES_PARAM_CONF_SET, (self.ses_configuration_set or "").strip())
+        set_config_param(self.env, SES_PARAM_TOPIC_ARN, (self.ses_allowed_topic_arn or "").strip())
+        set_config_param(self.env, SES_PARAM_TOKEN, (self.ses_webhook_token or "").strip())
+        set_config_param(self.env, SES_PARAM_VERIFY_SIG, "True" if self.ses_verify_signature else "False")
+        set_config_param(self.env, SES_PARAM_AUTO_CONFIRM, "True" if self.ses_auto_confirm_subscription else "False")
+        set_config_param(self.env, SES_PARAM_BLACKLIST_HARD, "True" if self.ses_auto_blacklist_hard_bounce else "False")
+        set_config_param(self.env, SES_PARAM_OPTOUT_COMPLAINT, "True" if self.ses_auto_optout_complaint else "False")
         return {"type": "ir.actions.act_window_close"}
