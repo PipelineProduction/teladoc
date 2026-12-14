@@ -117,6 +117,18 @@
                         </group>
                     </group>
                 </page>
+                <page string="Automation History" name="page_drip_automation_history">
+                    <field name="workflow_log_ids" readonly="1">
+                        <list string="Workflow Runs">
+                            <field name="executed_at"/>
+                            <field name="workflow_id"/>
+                            <field name="trigger_type"/>
+                            <field name="trigger_detail"/>
+                            <field name="status" widget="badge" decoration-success="status == 'executed'" decoration-danger="status == 'error'" decoration-muted="status == 'skipped'"/>
+                            <field name="summary"/>
+                        </list>
+                    </field>
+                </page>
             </xpath>
         </field>
     </record>

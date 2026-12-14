@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_drip_workflow_list" model="ir.ui.view">
+        <field name="name">drip.workflow.list</field>
+        <field name="model">drip.workflow</field>
+        <field name="arch" type="xml">
+            <list string="Visual Workflows">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code" optional="show"/>
+                <field name="action_group_id" optional="show"/>
+                <field name="reentry_policy" optional="show"/>
+                <field name="execution_count"/>
+                <field name="last_executed_at" optional="show"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_workflow_form" model="ir.ui.view">
+        <field name="name">drip.workflow.form</field>
+        <field name="model">drip.workflow</field>
+        <field name="arch" type="xml">
+            <form string="Visual Workflow">
+                <header>
+                    <button name="action_run_on_matching_contacts"
+                            string="Run on Matching Contacts"
+                            type="object"
+                            class="btn-primary"
+                            confirm="Evaluate this workflow's contact filter and email conditions on all currently matching contacts?"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_logs" type="object" icon="fa-history" class="oe_stat_button">
+                            <field name="execution_count" string="Executions" widget="statinfo"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" placeholder="Workflow Name..."/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Workflow Settings">
+                            <field name="code"/>
+                            <field name="sequence"/>
+                            <field name="active"/>
+                            <field name="last_executed_at"/>
+                        </group>
+                        <group string="Execution Policy">
+                            <field name="reentry_policy"/>
+                            <field name="cooldown_minutes" invisible="reentry_policy != 'cooldown'"/>
+                            <field name="sync_list_rules_after"/>
+                        </group>
+                    </group>
+                    <field name="description" placeholder="Describe when this workflow triggers and what it does..."/>
+
+                    <notebook>
+                        <page string="1. Triggers (When ANY Matches)" name="page_triggers">
+                            <field name="trigger_ids">
+                                <list string="Triggers">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="trigger_type"/>
+                                    <field name="name"/>
+                                </list>
+                                <form string="Workflow Trigger">
+                                    <group>
+                                        <group string="Trigger Event">
+                                            <field name="sequence"/>
+                                            <field name="trigger_type"/>
+                                            <field name="name" readonly="1"/>
+                                        </group>
+                                        <group string="Field Change Condition" invisible="trigger_type != 'field_change'">
+                                            <field name="field_id"/>
+                                            <field name="field_name" invisible="field_id"/>
+                                            <field name="change_operator"/>
+                                            <field name="trigger_value" invisible="change_operator in ('changed', 'is_set', 'is_empty')"/>
+                                            <field name="also_on_create"/>
+                                        </group>
+                                        <group string="Email Open / Click Match" invisible="trigger_type not in ('email_open', 'email_click')">
+                                            <field name="mailing_match_mode"/>
+                                            <field name="mailing_pattern" invisible="mailing_match_mode not in ('subject_contains', 'exact_subject_or_internal')"/>
+                                            <field name="mailing_template_id" invisible="mailing_match_mode != 'template'"/>
+                                            <field name="report_category" invisible="mailing_match_mode != 'category'"/>
+                                            <field name="ignore_robot_opens" invisible="trigger_type != 'email_open'"/>
+                                        </group>
+                                        <group string="URL / Landing Page Match" invisible="trigger_type != 'url_visit'">
+                                            <field name="url_match_mode"/>
+                                            <field name="url_pattern" placeholder="e.g. stop-register or https://info.vhealth-teladochealth.com/stop-register/"/>
+                                        </group>
+                                        <group string="Mailing List Match" invisible="trigger_type not in ('list_add', 'list_remove')">
+                                            <field name="mailing_list_id"/>
+                                            <field name="list_name_pattern" invisible="mailing_list_id"/>
+                                        </group>
+                                    </group>
+                                </form>
+                            </field>
+                        </page>
+
+                        <page string="2. Filters &amp; Email Conditions" name="page_filters">
+                            <group string="Contact Filter Domain">
+                                <field name="contact_domain" widget="domain" options="{'model': 'mailing.contact'}"/>
+                            </group>
+                            <group string="Email Engagement Conditions">
+                                <field name="engagement_rule_match"/>
+                            </group>
+                            <field name="engagement_rule_ids">
+                                <list string="Email Conditions" editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="engagement_operator"/>
+                                    <field name="mailing_match_mode"/>
+                                    <field name="mailing_pattern" placeholder="e.g. vHealth - Launch #1"/>
+                                    <field name="mailing_template_id" optional="hide"/>
+                                    <field name="report_category" optional="hide"/>
+                                </list>
+                            </field>
+                        </page>
+
+                        <page string="3. Actions" name="page_actions">
+                            <group string="Reusable Action Group (Optional)">
+                                <field name="action_group_id"/>
+                            </group>
+                            <field name="action_ids">
+                                <list string="Workflow Actions">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="action_type"/>
+                                    <field name="name"/>
+                                    <field name="delay_days"/>
+                                    <field name="delay_minutes"/>
+                                    <field name="active"/>
+                                </list>
+                                <form string="Workflow Action">
+                                    <group>
+                                        <group string="Action">
+                                            <field name="sequence"/>
+                                            <field name="active"/>
+                                            <field name="action_type"/>
+                                            <field name="name"/>
+                                            <field name="delay_days"/>
+                                            <field name="delay_minutes"/>
+                                        </group>
+                                        <group string="Email Configuration" invisible="action_type != 'send_email'">
+                                            <field name="mailing_template_id"/>
+                                            <field name="template_subject_pattern"/>
+                                            <field name="internal_email_name"/>
+                                            <field name="email_subject_override"/>
+                                        </group>
+                                        <group string="Contact Field Update" invisible="action_type != 'update_contact'">
+                                            <field name="field_id"/>
+                                            <field name="field_name" invisible="field_id"/>
+                                            <field name="field_value"/>
+                                            <field name="update_mode"/>
+                                        </group>
+                                        <group string="Target Mailing List" invisible="action_type not in ('add_to_list', 'remove_from_list')">
+                                            <field name="target_mailing_list_id"/>
+                                            <field name="target_list_name" invisible="target_mailing_list_id"/>
+                                        </group>
+                                        <group string="Exclude from Action Groups" invisible="action_type != 'exclude_from_action_group'">
+                                            <field name="target_action_group_ids" widget="many2many_tags"/>
+                                            <field name="target_action_group_names" placeholder="Comma-separated fallback names"/>
+                                        </group>
+                                        <group string="Run Reusable Action Group" invisible="action_type != 'trigger_action_group'">
+                                            <field name="trigger_action_group_id"/>
+                                        </group>
+                                        <group string="Google Sheet Push (Bypass Zapier)" invisible="action_type != 'gsheet_push'">
+                                            <field name="gsheet_connection_id"/>
+                                            <field name="gsheet_worksheet_name"/>
+                                            <field name="gsheet_field_map" placeholder="Email=email&#10;Group=x_studio_sub_client"/>
+                                        </group>
+                                        <group string="Webhook POST" invisible="action_type != 'webhook_post'">
+                                            <field name="webhook_url" placeholder="https://hooks.zapier.com/hooks/catch/..."/>
+                                            <field name="webhook_payload_template" placeholder="Optional key=field_name lines or JSON"/>
+                                        </group>
+                                    </group>
+                                </form>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_drip_workflow_log_list" model="ir.ui.view">
+        <field name="name">drip.workflow.log.list</field>
+        <field name="model">drip.workflow.log</field>
+        <field name="arch" type="xml">
+            <list string="Workflow Execution Logs">
+                <field name="executed_at"/>
+                <field name="workflow_id"/>
+                <field name="contact_id"/>
+                <field name="contact_email"/>
+                <field name="trigger_type"/>
+                <field name="trigger_detail"/>
+                <field name="status" widget="badge" decoration-success="status == 'executed'" decoration-danger="status == 'error'" decoration-muted="status == 'skipped'"/>
+                <field name="summary" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_workflow_log_form" model="ir.ui.view">
+        <field name="name">drip.workflow.log.form</field>
+        <field name="model">drip.workflow.log</field>
+        <field name="arch" type="xml">
+            <form string="Workflow Execution Log" create="0" edit="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="workflow_id"/>
+                            <field name="contact_id"/>
+                            <field name="contact_email"/>
+                        </group>
+                        <group>
+                            <field name="executed_at"/>
+                            <field name="trigger_type"/>
+                            <field name="trigger_detail"/>
+                            <field name="status"/>
+                        </group>
+                    </group>
+                    <group string="Summary">
+                        <field name="summary" nolabel="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_drip_action_group_exclusion_list" model="ir.ui.view">
+        <field name="name">drip.action.group.exclusion.list</field>
+        <field name="model">drip.action.group.exclusion</field>
+        <field name="arch" type="xml">
+            <list string="Action Group Contact Exclusions">
+                <field name="excluded_at"/>
+                <field name="action_group_id"/>
+                <field name="contact_id"/>
+                <field name="email"/>
+                <field name="workflow_id"/>
+                <field name="reason"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_drip_workflow_pending_step_list" model="ir.ui.view">
+        <field name="name">drip.workflow.pending.step.list</field>
+        <field name="model">drip.workflow.pending.step</field>
+        <field name="arch" type="xml">
+            <list string="Pending Delayed Workflow Steps">
+                <field name="scheduled_at"/>
+                <field name="workflow_id"/>
+                <field name="action_group_id"/>
+                <field name="contact_id"/>
+                <field name="state" widget="badge" decoration-info="state == 'pending'" decoration-success="state == 'done'" decoration-danger="state == 'error'"/>
+                <field name="note" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_drip_workflow" model="ir.actions.act_window">
+        <field name="name">Visual Workflows</field>
+        <field name="res_model">drip.workflow</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_drip_workflow_log" model="ir.actions.act_window">
+        <field name="name">Workflow Execution Logs</field>
+        <field name="res_model">drip.workflow.log</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_drip_action_group_exclusion" model="ir.actions.act_window">
+        <field name="name">Action Group Exclusions</field>
+        <field name="res_model">drip.action.group.exclusion</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <record id="action_drip_workflow_pending_step" model="ir.actions.act_window">
+        <field name="name">Pending Delayed Steps</field>
+        <field name="res_model">drip.workflow.pending.step</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

@@ -65,6 +65,11 @@ class DripMailingListRule(models.Model):
         default=True,
         help="When rebuilding lists, remove contacts from this list if they no longer match its rule.",
     )
+    auto_sync_on_write = fields.Boolean(
+        string="Auto-Sync on Contact Field Update",
+        default=False,
+        help="When enabled, updating contact fields automatically re-evaluates this Dynamic List Rule in real time.",
+    )
     description = fields.Char(string="Description")
 
     @api.constrains("mailing_list_id", "default_list_name", "filter_domain")
@@ -114,3 +119,29 @@ class DripMailingListRule(models.Model):
         if cmds:
             contact.write({"list_ids": cmds})
         return to_add
+
+    @api.model
+    def _sync_rules_on_contact_write(self, contacts):
+        """Evaluate active rules marked auto_sync_on_write for modified contacts."""
+        if not contacts:
+            return
+        rules = self.sudo().search([("active", "=", True), ("auto_sync_on_write", "=", True)])
+        if not rules:
+            return
+        Contact = self.env["mailing.contact"].sudo()
+        for contact in contacts.exists():
+            to_add = self.env["mailing.list"]
+            to_remove = self.env["mailing.list"]
+            for rule in rules:
+                target_list = rule._resolve_or_create_list()
+                domain = [("id", "=", contact.id)] + rule._get_effective_domain()
+                if Contact.search_count(domain):
+                    to_add |= target_list
+                elif rule.remove_non_matching_on_rebuild and target_list in contact.list_ids:
+                    to_remove |= target_list
+            to_remove -= to_add
+            cmds = [(3, lst.id) for lst in to_remove if lst in contact.list_ids] + [
+                (4, lst.id) for lst in to_add if lst not in contact.list_ids
+            ]
+            if cmds:
+                contact.with_context(skip_drip_list_rules=True).write({"list_ids": cmds})

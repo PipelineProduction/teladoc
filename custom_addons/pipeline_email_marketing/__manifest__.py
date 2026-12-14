@@ -33,6 +33,7 @@ Key Features & Capabilities:
         "views/mailing_contact_views.xml",
         "views/mailing_views.xml",
         "views/action_group_views.xml",
+        "views/visual_workflow_views.xml",
         "views/schedule_action_group_wizard_views.xml",
         "views/rebuild_mailing_lists_wizard_views.xml",
         "views/action_group_schedule_views.xml",

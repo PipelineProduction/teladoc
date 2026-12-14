@@ -60,6 +60,47 @@
               action="action_drip_landing_submission"
               sequence="20"/>
 
+    <menuitem id="menu_drip_automation_category"
+              name="Automation"
+              parent="menu_drip_process_root"
+              sequence="18"/>
+
+    <menuitem id="menu_drip_visual_workflows"
+              name="Visual Workflows"
+              parent="menu_drip_automation_category"
+              action="action_drip_workflow"
+              sequence="10"/>
+
+    <menuitem id="menu_drip_automation_action_groups"
+              name="Action Groups"
+              parent="menu_drip_automation_category"
+              action="action_drip_action_group"
+              sequence="20"/>
+
+    <menuitem id="menu_drip_automation_schedules"
+              name="Scheduled Action Groups"
+              parent="menu_drip_automation_category"
+              action="action_drip_action_group_schedule"
+              sequence="30"/>
+
+    <menuitem id="menu_drip_automation_exclusions"
+              name="Action Group Exclusions"
+              parent="menu_drip_automation_category"
+              action="action_drip_action_group_exclusion"
+              sequence="40"/>
+
+    <menuitem id="menu_drip_automation_logs"
+              name="Workflow Execution Logs"
+              parent="menu_drip_automation_category"
+              action="action_drip_workflow_log"
+              sequence="50"/>
+
+    <menuitem id="menu_drip_automation_pending_steps"
+              name="Pending Delayed Steps"
+              parent="menu_drip_automation_category"
+              action="action_drip_workflow_pending_step"
+              sequence="60"/>
+
     <menuitem id="menu_drip_model_category"
               name="Mappings"
               parent="menu_drip_process_root"

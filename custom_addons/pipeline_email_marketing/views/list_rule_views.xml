@@ -39,6 +39,7 @@
                             <field name="auto_assign_on_import"/>
                             <field name="sync_removals_on_import"/>
                             <field name="remove_non_matching_on_rebuild"/>
+                            <field name="auto_sync_on_write"/>
                         </group>
                     </group>
                     <group string="Contact Filter Rule">

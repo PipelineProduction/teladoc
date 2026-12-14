@@ -5,6 +5,7 @@ from . import gsheet_connection
 from . import imports
 from . import action_group
 from . import action_group_schedule
+from . import visual_workflow
 from . import mailing
 from . import mailing_list
 from . import landing_page

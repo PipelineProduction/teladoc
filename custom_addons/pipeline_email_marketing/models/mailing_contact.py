@@ -199,6 +199,14 @@ class MailingContact(models.Model):
     x_drip_country = fields.Char(string="Country", index=True)
     x_drip_phone = fields.Char(string="Phone / Mobile")
 
+    workflow_log_ids = fields.One2many("drip.workflow.log", "contact_id", string="Automation History", readonly=True)
+    workflow_log_count = fields.Integer(string="Workflow Runs", compute="_compute_workflow_log_count")
+
+    @api.depends("workflow_log_ids")
+    def _compute_workflow_log_count(self):
+        for rec in self:
+            rec.workflow_log_count = len(rec.workflow_log_ids)
+
     @api.model
     def _get_cohort_group_selection(self):
         presets = ["TH", "MH", "PC", "TH + MH"]
@@ -246,13 +254,51 @@ class MailingContact(models.Model):
     def create(self, vals_list):
         for vals in vals_list:
             vals["x_studio_aetna_language"] = normalize_aetna_language(vals.get("x_studio_aetna_language"))
-        return super().create(vals_list)
+        contacts = super().create(vals_list)
+        if contacts and not self.env.context.get("skip_drip_workflows") and "drip.workflow" in self.env:
+            self.env["drip.workflow"].sudo()._handle_contact_created(contacts, vals_list=vals_list)
+        if contacts and not self.env.context.get("skip_drip_list_rules") and "drip.mailing.list.rule" in self.env:
+            self.env["drip.mailing.list.rule"].sudo()._sync_rules_on_contact_write(contacts)
+        return contacts
 
     def write(self, vals):
         if "x_studio_aetna_language" in vals:
             vals = dict(vals)
             vals["x_studio_aetna_language"] = normalize_aetna_language(vals["x_studio_aetna_language"])
-        return super().write(vals)
+
+        run_wf = bool(self and not self.env.context.get("skip_drip_workflows") and "drip.workflow" in self.env)
+        before_map = {}
+        before_list_map = {}
+        written_keys = set(vals.keys())
+
+        if run_wf:
+            Workflow = self.env["drip.workflow"].sudo()
+            watched_fields = Workflow._get_watched_field_names() & written_keys
+            if watched_fields:
+                for rec in self.sudo():
+                    before_map[rec.id] = {f: rec[f] for f in watched_fields if f in rec._fields}
+            if ("list_ids" in written_keys or "subscription_ids" in written_keys) and Workflow._has_active_triggers(("list_add", "list_remove")):
+                for rec in self.sudo():
+                    before_list_map[rec.id] = set(rec.list_ids.ids)
+
+        res = super().write(vals)
+
+        if run_wf:
+            Workflow = self.env["drip.workflow"].sudo()
+            if before_map:
+                Workflow._handle_field_changes(before_map, written_keys)
+            if before_list_map:
+                Workflow._handle_list_changes(before_list_map)
+
+        if (
+            self
+            and not self.env.context.get("skip_drip_list_rules")
+            and "drip.mailing.list.rule" in self.env
+            and not written_keys <= {"list_ids", "subscription_ids", "last_opened_datetime", "last_clicked_datetime", "last_replied_datetime"}
+        ):
+            self.env["drip.mailing.list.rule"].sudo()._sync_rules_on_contact_write(self)
+
+        return res
 
     @api.model
     def get_views(self, views, options=None):

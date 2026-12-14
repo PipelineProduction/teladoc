@@ -29,4 +29,14 @@
         <field name="interval_type">minutes</field>
         <field name="active">True</field>
     </record>
+
+    <record id="ir_cron_drip_workflow_pending_steps" model="ir.cron">
+        <field name="name">Pipeline Email Marketing: Process Pending Workflow Steps</field>
+        <field name="model_id" ref="model_drip_workflow_pending_step"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_process_pending_steps()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active">True</field>
+    </record>
 </odoo>

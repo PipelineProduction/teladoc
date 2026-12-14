@@ -271,6 +271,10 @@ class DripSetupWizard(models.TransientModel):
         else:
             notes.append(f"Action Group '{ag.name}' already exists (kept unchanged)")
 
+        if "drip.workflow" in self.env:
+            wf_cnt = self.env["drip.workflow"].sudo()._ensure_default_workflows()
+            notes.append(f"Visual Workflows: {wf_cnt} preset workflow(s) created (existing workflows preserved)")
+
         # 4. Optional Google Sheet Connection
         if self.gsheet_spreadsheet_url or self.gsheet_webhook_url:
             Conn = self.env["drip.gsheet.connection"].sudo()
@@ -511,6 +515,12 @@ class DripSetupWizard(models.TransientModel):
                 self.env["drip.landing.page"].sudo()._ensure_default_landing_pages_and_rules()
             except Exception as exc:
                 _logger.warning("Default landing page seeding skipped: %s", exc)
+
+        if "drip.workflow" in self.env:
+            try:
+                self.env["drip.workflow"].sudo()._ensure_default_workflows()
+            except Exception as exc:
+                _logger.warning("Default visual workflow seeding skipped: %s", exc)
 
         if disabled:
             if hasattr(self.env.registry, "clear_cache"):

@@ -106,6 +106,9 @@ class DripActionGroupSchedule(models.Model):
         domain = [("list_ids", "in", [self.mailing_list_id.id])]
         if self.action_group_id:
             domain.extend(self.action_group_id._get_exclusion_domain())
+            excluded_ids = self.action_group_id._get_excluded_contact_ids()
+            if excluded_ids:
+                domain.append(("id", "not in", excluded_ids))
         return domain
 
     def _get_target_contacts(self):
@@ -273,23 +276,7 @@ class DripActionGroupSchedule(models.Model):
         }
 
     def _find_template_for_step(self, step):
-        if step.mailing_template_id:
-            return step.mailing_template_id.sudo()
-        Mailing = self.env["mailing.mailing"].sudo()
-        pattern = (step.template_subject_pattern or "").strip()
-        if pattern:
-            for domain in (
-                [("is_template", "=", True), ("subject", "=ilike", pattern)],
-                [("is_template", "=", True), ("subject", "ilike", pattern)],
-                [("subject", "=ilike", pattern)],
-                [("subject", "ilike", pattern)],
-            ):
-                tmpl = Mailing.search(domain, limit=1)
-                if tmpl:
-                    return tmpl
-        raise UserError(_(
-            "Could not find template '%s' in Email Marketing > Templates."
-        ) % (pattern or step.name or _("Unknown")))
+        return step._find_template()
 
     def _create_and_send_mailing(self, cycle_number, template, step=None):
         self.ensure_one()
@@ -415,13 +402,10 @@ class DripActionGroupSchedule(models.Model):
 
         if step.action_type == "update_contact":
             contacts = self._get_target_contacts()
-            fname = (step.field_id and step.field_id.name) or step.field_name
-            parsed_val = step._parse_field_value(Contact)
-            if contacts:
-                contacts.write({fname: parsed_val})
-            note = _("Updated '%s' = %r for %d contacts.") % (fname, parsed_val, len(contacts))
+            fname, parsed_val, updated_cnt = step._apply_contact_field_update(contacts)
+            note = _("Updated '%s' = %r for %d of %d contacts.") % (fname, parsed_val, updated_cnt, len(contacts))
             self._log(_("Cycle %d: %s") % (cycle_number, note))
-            return False, len(contacts), note
+            return False, updated_cnt, note
 
         if step.action_type == "add_to_list":
             contacts = self._get_target_contacts()
@@ -436,7 +420,7 @@ class DripActionGroupSchedule(models.Model):
             contacts = self._get_target_contacts()
             target_list = (
                 step.target_mailing_list_id
-                or (step.target_list_name and self.env["mailing.list"].sudo().search([("name", "=", step.target_list_name)], limit=1))
+                or (step.target_list_name and self.env["mailing.list"].sudo().search([("name", "=ilike", step.target_list_name)], limit=1))
                 or self.mailing_list_id
             )
             if contacts and target_list:
@@ -446,12 +430,57 @@ class DripActionGroupSchedule(models.Model):
             self._log(_("Cycle %d: %s") % (cycle_number, note))
             return False, len(contacts), note
 
+        if step.action_type == "exclude_from_action_group":
+            contacts = self._get_target_contacts()
+            groups = step._get_target_action_groups()
+            if contacts and groups:
+                self.env["drip.action.group.exclusion"].sudo().exclude_contacts(
+                    groups, contacts, reason=self.name or _("Campaign Step"),
+                )
+            note = _("Excluded %d contacts from Action Group(s): %s.") % (
+                len(contacts), ", ".join(groups.mapped("name")) or step.target_action_group_names or ""
+            )
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "gsheet_push":
+            contacts = self._get_target_contacts()
+            note = step._push_contacts_to_gsheet(contacts)
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "webhook_post":
+            contacts = self._get_target_contacts()
+            note = step._post_contacts_webhook(contacts, action_group=self.action_group_id)
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "sync_list_rules":
+            contacts = self._get_target_contacts()
+            ListRule = self.env["drip.mailing.list.rule"].sudo()
+            for c in contacts:
+                ListRule._sync_contact_membership(c)
+            note = _("Synced Dynamic List Rules for %d contacts.") % len(contacts)
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
+        if step.action_type == "trigger_action_group":
+            contacts = self._get_target_contacts()
+            if step.trigger_action_group_id:
+                for c in contacts:
+                    step.trigger_action_group_id.sudo().execute_for_contact(c)
+            note = _("Executed Action Group '%s' for %d contacts.") % (
+                step.trigger_action_group_id.name if step.trigger_action_group_id else "", len(contacts)
+            )
+            self._log(_("Cycle %d: %s") % (cycle_number, note))
+            return False, len(contacts), note
+
         return False, 0, _("No action executed.")
 
     def _run_next_step(self):
         self.ensure_one()
         now = fields.Datetime.now()
-        steps = list(self.action_group_id.step_ids.sorted(key=lambda s: (s.sequence, s.id)))
+        steps = list(self.action_group_id.step_ids.filtered(lambda s: s.active).sorted(key=lambda s: (s.sequence, s.id)))
         if not steps:
             raise UserError(_("Action Group has no steps configured."))
 

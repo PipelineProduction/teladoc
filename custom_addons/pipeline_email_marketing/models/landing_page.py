@@ -542,36 +542,9 @@ class DripLandingPage(models.Model):
 
         return new_mailing
 
-    def _process_stop_register(self, contact, source_url="", client_param=""):
+    def _log_stop_register_submission(self, contact, source_url="", client_param=""):
         self.ensure_one()
         Submission = self.env["drip.landing.submission"].sudo()
-        ListRule = self.env["drip.mailing.list.rule"].sudo()
-        List = self.env["mailing.list"].sudo()
-
-        if not contact or not contact.exists():
-            return Submission.browse()
-
-        if self.stop_register_update_fields:
-            contact.sudo().write({
-                "x_studio_app_registered": "Yes",
-                "x_studio_app_unique_registered": "Yes",
-                "x_studio_are_you_registered_with_vhealth_by_aetna": "Yes",
-                "x_studio_not_registered_anymore": True,
-            })
-
-        # Evaluate dynamic rules first so sync_removals_on_import does not strip explicit workflow lists
-        ListRule._sync_contact_membership(contact)
-
-        target_lists = self.stop_register_list_ids.sudo()
-        for list_name in ("Members who are already registered (work/personal)", "All REGISTERED members"):
-            lst = List.search([("name", "=ilike", list_name)], limit=1)
-            if not lst:
-                lst = _get_or_create_list(self.env, list_name)
-            target_lists |= lst
-
-        if target_lists:
-            contact.sudo().write({"list_ids": [(4, lst.id) for lst in target_lists]})
-
         recent_cutoff = fields.Datetime.now() - timedelta(seconds=60)
         recent_sub = Submission.search([
             ("landing_page_id", "=", self.id),
@@ -581,7 +554,6 @@ class DripLandingPage(models.Model):
         ], limit=1)
         if recent_sub:
             return recent_sub
-
         return Submission.create({
             "landing_page_id": self.id,
             "submission_type": "stop_register",
@@ -592,6 +564,47 @@ class DripLandingPage(models.Model):
             "client_param": client_param or "",
             "state": "done",
         })
+
+    def _process_stop_register(self, contact, source_url="", client_param=""):
+        self.ensure_one()
+        Submission = self.env["drip.landing.submission"].sudo()
+        ListRule = self.env["drip.mailing.list.rule"].sudo()
+        List = self.env["mailing.list"].sudo()
+
+        if not contact or not contact.exists():
+            return Submission.browse()
+
+        effective_url = source_url or self.public_url or "/vhealth/stop-register"
+        wf_handled = False
+        has_stop_wf = False
+        if "drip.workflow" in self.env:
+            Workflow = self.env["drip.workflow"].sudo()
+            has_stop_wf = bool(Workflow.with_context(active_test=False).search_count([("code", "=", "wf_aetna_stop_register")]))
+            wf_handled = bool(Workflow._handle_url_visit(contact, url=effective_url))
+
+        # Only run legacy hardcoded fallback when no configurable Stop Register workflow is defined
+        if not wf_handled and not has_stop_wf:
+            if self.stop_register_update_fields:
+                contact.sudo().write({
+                    "x_studio_app_registered": "Yes",
+                    "x_studio_app_unique_registered": "Yes",
+                    "x_studio_are_you_registered_with_vhealth_by_aetna": "Yes",
+                    "x_studio_not_registered_anymore": True,
+                })
+
+            ListRule._sync_contact_membership(contact)
+
+            target_lists = self.stop_register_list_ids.sudo()
+            for list_name in ("Members who are already registered (work/personal)", "All REGISTERED members"):
+                lst = List.search([("name", "=ilike", list_name)], limit=1)
+                if not lst:
+                    lst = _get_or_create_list(self.env, list_name)
+                target_lists |= lst
+
+            if target_lists:
+                contact.sudo().write({"list_ids": [(4, lst.id) for lst in target_lists]})
+
+        return self._log_stop_register_submission(contact, source_url=effective_url, client_param=client_param)
 
     def _process_family_invite_submission(self, form_data, source_url="", client_param="", primary_contact=None):
         self.ensure_one()
@@ -762,6 +775,9 @@ class DripLandingPage(models.Model):
             if not Page.search([("slug", "=", vals["slug"]), ("client_code", "=", False)], limit=1):
                 Page.create(vals)
 
+        if "drip.workflow" in self.env:
+            self.env["drip.workflow"].sudo()._ensure_default_workflows()
+
 
 class DripLandingSubmission(models.Model):
     _name = "drip.landing.submission"
@@ -799,11 +815,13 @@ class LinkTrackerClickStopRegister(models.Model):
         clicks = super().create(vals_list)
         Page = self.env["drip.landing.page"].sudo()
         Contact = self.env["mailing.contact"].sudo()
+        Workflow = self.env["drip.workflow"].sudo() if "drip.workflow" in self.env else None
         for click in clicks:
             try:
-                url = (click.link_id.url or "").lower()
+                raw_url = click.link_id.url or ""
+                url_low = raw_url.lower()
                 trace = click.mailing_trace_id
-                if not trace or "stop-register" not in url:
+                if not trace:
                     continue
                 contact = Contact.browse()
                 if trace.model == "mailing.contact" and trace.res_id:
@@ -812,10 +830,20 @@ class LinkTrackerClickStopRegister(models.Model):
                     contact = Contact.search([("email", "=ilike", trace.email.strip())], limit=1)
                 if not contact:
                     continue
-                stop_page = Page._find_page(page_type="stop_register")
-                if stop_page:
+
+                wf_ran = 0
+                if Workflow is not None and not self.env.context.get("skip_drip_workflows"):
                     with self.env.cr.savepoint():
-                        stop_page._process_stop_register(contact, source_url=click.link_id.url or "")
+                        wf_ran = Workflow._handle_url_visit(contact, url=raw_url, mailing_trace=trace)
+
+                if "stop-register" in url_low:
+                    stop_page = Page._find_page(page_type="stop_register")
+                    if stop_page:
+                        with self.env.cr.savepoint():
+                            if wf_ran or (Workflow is not None and Workflow.with_context(active_test=False).search_count([("code", "=", "wf_aetna_stop_register")])):
+                                stop_page._log_stop_register_submission(contact, source_url=raw_url)
+                            else:
+                                stop_page._process_stop_register(contact, source_url=raw_url)
             except Exception as exc:
-                _logger.warning("Stop register trigger via link.tracker.click failed: %s", exc)
+                _logger.warning("URL visit / Stop register trigger via link.tracker.click failed: %s", exc)
         return clicks

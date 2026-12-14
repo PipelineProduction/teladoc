@@ -8,6 +8,7 @@
                 <field name="sequence" widget="handle"/>
                 <field name="name"/>
                 <field name="code" optional="show"/>
+                <field name="usage_scope" optional="show"/>
                 <field name="report_category" optional="show"/>
                 <field name="audience_tag" optional="hide"/>
                 <field name="exclude_registered"/>
@@ -28,6 +29,9 @@
                         <button name="action_view_schedules" type="object" icon="fa-calendar" class="oe_stat_button">
                             <field name="schedule_count" string="Campaigns" widget="statinfo"/>
                         </button>
+                        <button name="action_view_exclusions" type="object" icon="fa-ban" class="oe_stat_button">
+                            <field name="exclusion_count" string="Exclusions" widget="statinfo"/>
+                        </button>
                     </div>
                     <div class="oe_title">
                         <h1>
@@ -37,6 +41,7 @@
                     <group>
                         <group string="Settings">
                             <field name="code"/>
+                            <field name="usage_scope"/>
                             <field name="report_category"/>
                             <field name="audience_tag" placeholder="e.g. Hong Kong, Global"/>
                             <field name="sequence"/>
@@ -61,11 +66,13 @@
                                     <field name="email_subject_override" optional="show"/>
                                     <field name="delay_days"/>
                                     <field name="delay_minutes"/>
+                                    <field name="active"/>
                                 </list>
                                 <form string="Action Step">
                                     <group>
                                         <group string="Step Action">
                                             <field name="sequence"/>
+                                            <field name="active"/>
                                             <field name="action_type"/>
                                             <field name="name"/>
                                             <field name="delay_days"/>
@@ -81,10 +88,27 @@
                                             <field name="field_id"/>
                                             <field name="field_name" invisible="field_id"/>
                                             <field name="field_value"/>
+                                            <field name="update_mode"/>
                                         </group>
                                         <group string="Target Mailing List" invisible="action_type not in ('add_to_list', 'remove_from_list')">
                                             <field name="target_mailing_list_id"/>
                                             <field name="target_list_name" invisible="target_mailing_list_id"/>
+                                        </group>
+                                        <group string="Exclude from Action Groups" invisible="action_type != 'exclude_from_action_group'">
+                                            <field name="target_action_group_ids" widget="many2many_tags"/>
+                                            <field name="target_action_group_names" placeholder="Comma-separated fallback names"/>
+                                        </group>
+                                        <group string="Run Reusable Action Group" invisible="action_type != 'trigger_action_group'">
+                                            <field name="trigger_action_group_id"/>
+                                        </group>
+                                        <group string="Google Sheet Push (Bypass Zapier)" invisible="action_type != 'gsheet_push'">
+                                            <field name="gsheet_connection_id"/>
+                                            <field name="gsheet_worksheet_name"/>
+                                            <field name="gsheet_field_map" placeholder="Email=email&#10;Group=x_studio_sub_client"/>
+                                        </group>
+                                        <group string="Webhook POST" invisible="action_type != 'webhook_post'">
+                                            <field name="webhook_url" placeholder="https://hooks.zapier.com/hooks/catch/..."/>
+                                            <field name="webhook_payload_template" placeholder="Optional key=field_name lines or JSON"/>
                                         </group>
                                     </group>
                                 </form>

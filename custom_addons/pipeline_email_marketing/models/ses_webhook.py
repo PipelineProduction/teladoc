@@ -456,6 +456,18 @@ class DripSesEventLog(models.Model):
                 self._ensure_blacklisted(email)
             return
 
+        if event_type == "Open":
+            trace.set_opened()
+            if base_vals:
+                trace.write(base_vals)
+            return
+
+        if event_type == "Click":
+            trace.set_clicked()
+            if base_vals:
+                trace.write(base_vals)
+            return
+
         if event_type in ("Reject", "Rendering Failure"):
             reason = item.get("diagnostic_code") or f"AWS SES {event_type}"
             trace.set_failed(failure_reason=reason, failure_type="mail_smtp")

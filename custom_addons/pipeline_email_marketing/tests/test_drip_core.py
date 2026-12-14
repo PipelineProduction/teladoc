@@ -1431,3 +1431,151 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         c.write({"x_studio_cohort_group": "Enterprise Custom"})
         self.assertEqual(c.x_drip_cohort_selection, "__custom__")
         self.assertEqual(c.x_studio_cohort_group, "Enterprise Custom")
+
+    def test_visual_workflows_all_seven_sharpspring_rules_and_actions(self):
+        Workflow = self.env["drip.workflow"]
+        ActionGroup = self.env["drip.action.group"]
+        Schedule = self.env["drip.action.group.schedule"]
+        Exclusion = self.env["drip.action.group.exclusion"]
+        Contact = self.env["mailing.contact"]
+        List = self.env["mailing.list"]
+        Mailing = self.env["mailing.mailing"]
+        Trace = self.env["mailing.trace"]
+
+        Workflow._ensure_default_workflows()
+        # Idempotent second call creates 0 duplicates
+        self.assertEqual(Workflow._ensure_default_workflows(), 0)
+        for code in (
+            "wf_unengaged_launch_emails",
+            "wf_aetna_status_live",
+            "wf_unengaged_launch_opened",
+            "wf_register_status_yes",
+            "wf_unengaged_unregistered_opened_vhealth",
+            "wf_not_talent_trust",
+            "wf_aetna_stop_register",
+        ):
+            self.assertTrue(Workflow.search([("code", "=", code)]), f"Missing preset {code}")
+
+        # 1 & 3: Unengaged Launch Emails -> check_for_engagement -> later opens email
+        m_l1 = Mailing.create({
+            "subject": "Welcome",
+            "drip_internal_name": "vHealth - Launch #1 (2025)",
+            "is_template": False,
+            "state": "done",
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_list").id,
+        })
+        c_uneng = Contact.create({"name": "Uneng", "email": "uneng.launch@example.com"})
+        c_opened = Contact.create({"name": "Opened", "email": "opened.launch@example.com"})
+        Trace.create({"mass_mailing_id": m_l1.id, "model": "mailing.contact", "res_id": c_uneng.id, "email": c_uneng.email, "trace_status": "sent"})
+        t_open = Trace.create({"mass_mailing_id": m_l1.id, "model": "mailing.contact", "res_id": c_opened.id, "email": c_opened.email, "trace_status": "sent"})
+        t_open.set_opened()
+
+        c_uneng.write({"x_studio_check_for_engagement": True})
+        c_opened.write({"x_studio_check_for_engagement": True})
+        self.assertIn("Has not opened any launch email", c_uneng.list_ids.mapped("name"))
+        self.assertNotIn("Has not opened any launch email", c_opened.list_ids.mapped("name"))
+
+        # Now c_uneng opens an email -> Workflow #3 removes from "Has not opened any launch email"
+        t_reeng = Trace.create({"mass_mailing_id": m_l1.id, "model": "mailing.contact", "res_id": c_uneng.id, "email": c_uneng.email, "trace_status": "sent"})
+        t_reeng.set_opened()
+        self.assertNotIn("Has not opened any launch email", c_uneng.list_ids.mapped("name"))
+
+        # 2: Aetna Status Live -> All Live Contacts [SEND TO ALL]
+        c_live = Contact.create({"name": "Live", "email": "live.member@example.com"})
+        c_live.write({"x_studio_aetna_status_live": True})
+        self.assertIn("All Live Contacts [SEND TO ALL]", c_live.list_ids.mapped("name"))
+
+        # 5: Unengaged Unregistered opened ANY vHealth email
+        uneng_unreg_list = List.search([("name", "=ilike", "UN-ENGAGED UN-registered")], limit=1)
+        c_u5 = Contact.create({
+            "name": "U5",
+            "email": "u5@example.com",
+            "list_ids": [(4, uneng_unreg_list.id)],
+        })
+        t_vhealth = Trace.create({"mass_mailing_id": m_l1.id, "model": "mailing.contact", "res_id": c_u5.id, "email": c_u5.email, "trace_status": "sent"})
+        t_vhealth.set_opened()
+        self.assertNotIn("UN-ENGAGED UN-registered", c_u5.list_ids.mapped("name"))
+        self.assertIn("ENGAGED UN-registered", c_u5.list_ids.mapped("name"))
+
+        # 6: NOT Talent Trust
+        c_tt = Contact.create({"name": "TT", "email": "tt@example.com", "x_studio_sub_client": "Talent Trust"})
+        self.assertFalse(c_tt.x_studio_is_group_talent_trust)
+        c_nott = Contact.create({"name": "NonTT", "email": "nott@example.com", "x_studio_sub_client": "McDermott"})
+        self.assertEqual(c_nott.x_studio_is_group_talent_trust, "NOT TT")
+
+        # 7 -> 4 Cascade: Stop Register link click -> marks registered -> removes lists, excludes from Action Group, preserves existing Cohort
+        launch_ag = ActionGroup.create({
+            "name": "NEW GROUP LAUNCH EMAILS",
+            "exclude_registered": False,
+        })
+        src_list = List.create({"name": "Test Launch Cohort"})
+        sched = Schedule.create({"mailing_list_id": src_list.id, "action_group_id": launch_ag.id})
+        engaged_unreg_list = List.search([("name", "=ilike", "ENGAGED UN-registered")], limit=1)
+
+        c_sr = Contact.create({
+            "name": "StopReg Cascade",
+            "email": "stopreg.cascade@example.com",
+            "x_studio_cohort_group": "PC",
+            "list_ids": [(6, 0, [src_list.id, engaged_unreg_list.id])],
+        })
+        c_sr_empty_cohort = Contact.create({
+            "name": "Reg Empty Cohort",
+            "email": "reg.empty@example.com",
+        })
+        c_sr_empty_cohort.write({"x_studio_app_registered": "Yes"})
+        self.assertEqual(c_sr_empty_cohort.x_studio_cohort_group, "TH")
+
+        t_sr = Trace.create({"mass_mailing_id": m_l1.id, "model": "mailing.contact", "res_id": c_sr.id, "email": c_sr.email, "trace_status": "sent"})
+        tracker = self.env["link.tracker"].create({"url": "https://info.vhealth-teladochealth.com/stop-register/"})
+        self.env["link.tracker.click"].create({"link_id": tracker.id, "mailing_trace_id": t_sr.id, "ip": "127.0.0.1"})
+
+        self.assertEqual(c_sr.x_studio_app_registered, "Yes")
+        self.assertIn("All REGISTERED members", c_sr.list_ids.mapped("name"))
+        self.assertIn("All Live Contacts [SEND TO ALL]", c_sr.list_ids.mapped("name"))
+        self.assertNotIn("ENGAGED UN-registered", c_sr.list_ids.mapped("name"))
+        self.assertEqual(c_sr.x_studio_cohort_group, "PC")
+        self.assertTrue(Exclusion.search([("action_group_id", "=", launch_ag.id), ("contact_id", "=", c_sr.id)]))
+        self.assertNotIn(c_sr.id, sched._get_target_contacts().ids)
+
+        # Reusable Action Group + Direct Google Sheet Push + Webhook POST
+        gs_conn = self.env["drip.gsheet.connection"].create({
+            "name": "WF GSheet",
+            "auth_type": "webhook",
+            "webhook_url": "https://script.google.com/macros/s/test/exec",
+        })
+        reusable_ag = ActionGroup.create({
+            "name": "Notify External Sheet AG",
+            "usage_scope": "workflow",
+            "step_ids": [
+                (0, 0, {
+                    "sequence": 10,
+                    "action_type": "gsheet_push",
+                    "gsheet_connection_id": gs_conn.id,
+                    "gsheet_worksheet_name": "Re-engaged",
+                    "gsheet_field_map": "Email=email\nGroup=x_studio_sub_client",
+                }),
+                (0, 0, {
+                    "sequence": 20,
+                    "action_type": "webhook_post",
+                    "webhook_url": "https://hooks.example.com/test",
+                }),
+            ],
+        })
+        wf_ext = Workflow.create({
+            "name": "Test External Sync WF",
+            "action_group_id": reusable_ag.id,
+            "trigger_ids": [
+                (0, 0, {
+                    "trigger_type": "field_change",
+                    "field_name": "x_studio_sub_group",
+                    "change_operator": "is_set",
+                    "also_on_create": False,
+                }),
+            ],
+        })
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status.return_value = None
+        with patch("odoo.addons.pipeline_email_marketing.models.action_group.requests.post", return_value=mock_resp) as post_mock:
+            c_sr.write({"x_studio_sub_group": "Group A"})
+            self.assertEqual(post_mock.call_count, 2)
+        self.assertTrue(self.env["drip.workflow.log"].search([("workflow_id", "=", wf_ext.id), ("contact_id", "=", c_sr.id), ("status", "=", "executed")]))

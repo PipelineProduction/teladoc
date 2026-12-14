@@ -833,12 +833,13 @@ class DripGlobalContactImport(models.Model):
                             if v is not None and v != ""
                         }
 
-                        contact = Contact.search([("email", "=ilike", norm_email)], limit=1)
+                        contact_model = Contact if rec.apply_list_rules else Contact.with_context(skip_drip_workflows=True, skip_drip_list_rules=True)
+                        contact = contact_model.search([("email", "=ilike", norm_email)], limit=1)
                         if contact:
                             contact.write(clean_vals)
                             updated += 1
                         else:
-                            contact = Contact.create(clean_vals)
+                            contact = contact_model.create(clean_vals)
                             created += 1
 
                         bounce_raw = _get(row, "number of bounces")
