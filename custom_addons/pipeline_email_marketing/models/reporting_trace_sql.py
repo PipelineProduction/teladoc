@@ -1,5 +1,6 @@
 from odoo import fields, models, tools
 from .action_group import REPORT_CATEGORY_SELECTION
+from .ses_webhook import SES_DELIVERY_STATUS_SELECTION
 
 
 def effective_report_category_sql(mm="mm", ag="ag"):
@@ -126,7 +127,8 @@ class DripMailingTraceReport(models.Model):
         readonly=True,
     )
     failure_type = fields.Char(string="Failure Type", readonly=True)
-    ses_delivery_status = fields.Char(string="SES Delivery Status", readonly=True)
+    ses_delivery_status = fields.Selection(SES_DELIVERY_STATUS_SELECTION, string="SES Delivery Status", readonly=True)
+    ses_bounce_type = fields.Char(string="SES Bounce Type", readonly=True)
     bounce_type = fields.Selection(
         [("hard", "Hard Bounce"), ("soft", "Soft Bounce")],
         string="Bounce Type",
@@ -248,6 +250,7 @@ class DripMailingTraceReport(models.Model):
                     mt.trace_status AS trace_status,
                     mt.failure_type AS failure_type,
                     mt.ses_delivery_status AS ses_delivery_status,
+                    mt.ses_bounce_type AS ses_bounce_type,
                     ({bounce_sql}) AS bounce_type,
                     COALESCE(mt.sent_datetime, mm.sent_date, mt.create_date) AS event_date,
                     mt.sent_datetime AS sent_datetime,

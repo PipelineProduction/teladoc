@@ -22,4 +22,101 @@
             </xpath>
         </field>
     </record>
+
+    <!-- Native Mail Trace Views: surface AWS SES status, bounce sub-type, diagnostics, & event logs -->
+    <record id="view_mailing_trace_tree_ses" model="ir.ui.view">
+        <field name="name">mailing.trace.view.list.ses</field>
+        <field name="model">mailing.trace</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_trace_view_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='failure_type']" position="after">
+                <field name="ses_delivery_status" widget="badge" optional="show"
+                       decoration-success="ses_delivery_status == 'delivered'"
+                       decoration-info="ses_delivery_status == 'accepted'"
+                       decoration-warning="ses_delivery_status == 'soft_bounce'"
+                       decoration-danger="ses_delivery_status in ('hard_bounce', 'complaint', 'rejected', 'rendering_failure')"/>
+                <field name="ses_bounce_type" optional="hide"/>
+                <field name="ses_bounce_subtype" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_mailing_trace_tree_mail_ses" model="ir.ui.view">
+        <field name="name">mailing.trace.view.list.mail.ses</field>
+        <field name="model">mailing.trace</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_trace_view_tree_mail"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='failure_type']" position="after">
+                <field name="ses_delivery_status" widget="badge" optional="show"
+                       decoration-success="ses_delivery_status == 'delivered'"
+                       decoration-info="ses_delivery_status == 'accepted'"
+                       decoration-warning="ses_delivery_status == 'soft_bounce'"
+                       decoration-danger="ses_delivery_status in ('hard_bounce', 'complaint', 'rejected', 'rendering_failure')"/>
+                <field name="ses_bounce_type" optional="hide"/>
+                <field name="ses_bounce_subtype" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_mailing_trace_form_ses" model="ir.ui.view">
+        <field name="name">mailing.trace.view.form.ses</field>
+        <field name="model">mailing.trace</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_trace_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@string='Marketing']" position="after">
+                <group string="AWS SES Delivery &amp; Events"
+                       invisible="not ses_delivery_status and not ses_message_id and not ses_event_ids">
+                    <field name="ses_delivery_status" widget="badge"/>
+                    <field name="ses_delivered_at" invisible="not ses_delivered_at"/>
+                    <field name="ses_bounce_type" invisible="not ses_bounce_type"/>
+                    <field name="ses_bounce_subtype" invisible="not ses_bounce_subtype"/>
+                    <field name="ses_complaint_at" invisible="not ses_complaint_at"/>
+                    <field name="ses_complaint_type" invisible="not ses_complaint_type"/>
+                    <field name="ses_message_id" invisible="not ses_message_id"/>
+                    <field name="ses_diagnostic_code" invisible="not ses_diagnostic_code"/>
+                </group>
+            </xpath>
+            <xpath expr="//sheet/group" position="after">
+                <notebook invisible="not ses_event_ids">
+                    <page string="AWS SES Events" name="ses_events">
+                        <field name="ses_event_ids" readonly="1">
+                            <list string="AWS SES Events">
+                                <field name="event_timestamp"/>
+                                <field name="event_type"/>
+                                <field name="processing_status" widget="badge"/>
+                                <field name="bounce_type"/>
+                                <field name="bounce_subtype"/>
+                                <field name="complaint_feedback_type"/>
+                                <field name="smtp_response"/>
+                            </list>
+                        </field>
+                    </page>
+                </notebook>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_mailing_trace_search_ses" model="ir.ui.view">
+        <field name="name">mailing.trace.view.search.ses</field>
+        <field name="model">mailing.trace</field>
+        <field name="inherit_id" ref="mass_mailing.mailing_trace_view_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='mass_mailing_id']" position="after">
+                <field name="ses_delivery_status"/>
+                <field name="ses_bounce_type"/>
+            </xpath>
+            <xpath expr="//filter[@name='filter_error']" position="after">
+                <separator/>
+                <filter string="SES Confirmed Delivered" name="filter_ses_delivered" domain="[('ses_delivery_status', '=', 'delivered')]"/>
+                <filter string="SES Hard Bounce" name="filter_ses_hard_bounce" domain="[('ses_delivery_status', '=', 'hard_bounce')]"/>
+                <filter string="SES Soft Bounce" name="filter_ses_soft_bounce" domain="[('ses_delivery_status', '=', 'soft_bounce')]"/>
+                <filter string="SES Spam Complaint" name="filter_ses_complaint" domain="[('ses_delivery_status', '=', 'complaint')]"/>
+                <filter string="SES Rejected" name="filter_ses_rejected" domain="[('ses_delivery_status', 'in', ('rejected', 'rendering_failure'))]"/>
+            </xpath>
+            <xpath expr="//group" position="inside">
+                <filter string="SES Delivery Status" name="group_ses_delivery_status" context="{'group_by': 'ses_delivery_status'}"/>
+                <filter string="SES Bounce Type" name="group_ses_bounce_type" context="{'group_by': 'ses_bounce_type'}"/>
+            </xpath>
+        </field>
+    </record>
 </odoo>

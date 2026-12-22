@@ -1149,12 +1149,42 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertTrue(c_comp.subscription_ids.filtered(lambda s: s.list_id == ml).opt_out)
 
         # 5. Reporting KPIs accurately reflect SES delivery, hard/soft bounces, and complaints
-        dash = Report.get_dashboard_data({"date_preset": "all_time", "campaign_id": m.campaign_id.id if m.campaign_id else "", "mailing_list_id": ml.id})
+        base_filters = {"date_preset": "all_time", "campaign_id": m.campaign_id.id if m.campaign_id else "", "mailing_list_id": ml.id}
+        dash = Report.get_dashboard_data(base_filters)
         k = dash["kpis"]
         self.assertEqual(k["ses_confirmed_delivered"], 1)
         self.assertEqual(k["hard_bounced"], 1)
         self.assertEqual(k["soft_bounced"], 1)
         self.assertEqual(k["ses_complaints"], 1)
+
+        reasons = {r["reason"]: r["count"] for r in dash["tables"]["failure_reasons"]}
+        self.assertEqual(reasons.get("Hard Bounce"), 1)
+        self.assertEqual(reasons.get("Soft Bounce"), 1)
+        self.assertEqual(reasons.get("SES Spam Complaint"), 1)
+
+        # Filter by ses_delivery_status & check recipients/CSV/SQL report view
+        dash_hard = Report.get_dashboard_data({**base_filters, "ses_delivery_status": "hard_bounce"})
+        self.assertEqual(dash_hard["kpis"]["total"], 1)
+        self.assertEqual(dash_hard["kpis"]["hard_bounced"], 1)
+
+        rec_page = Report.get_recipients_page({**base_filters, "ses_delivery_status": "hard_bounce"})
+        self.assertEqual(rec_page["total"], 1)
+        self.assertEqual(rec_page["rows"][0]["ses_delivery_status"], "hard_bounce")
+        self.assertEqual(rec_page["rows"][0]["ses_bounce_type"], "Permanent")
+        self.assertIn("550 5.1.1", rec_page["rows"][0]["failure_reason"])
+
+        csv_camp = base64.b64decode(Report.export_report_csv(base_filters, section="campaigns")["content_b64"]).decode("utf-8-sig")
+        self.assertIn("SES Confirmed", csv_camp)
+        self.assertIn("SES Complaints", csv_camp)
+        csv_rec = base64.b64decode(Report.export_report_csv(base_filters, section="recipients")["content_b64"]).decode("utf-8-sig")
+        self.assertIn("SES Delivery Status", csv_rec)
+        self.assertIn("hard_bounce", csv_rec)
+
+        TraceReport = self.env["drip.mailing.trace.report"]
+        rep_rows = TraceReport.search([("mailing_id", "=", m.id)])
+        self.assertEqual(sum(rep_rows.mapped("ses_confirmed_count")), 1)
+        self.assertEqual(sum(rep_rows.mapped("ses_complaint_count")), 1)
+        self.assertIn("hard_bounce", rep_rows.mapped("ses_delivery_status"))
 
     def test_global_contact_import_sharpspring_csv_and_suppression(self):
         Contact = self.env["mailing.contact"]

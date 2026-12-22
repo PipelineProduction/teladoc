@@ -26,6 +26,9 @@
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_trace_report')">
                         Pivot &amp; Graph
                     </button>
+                    <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.openAction('pipeline_email_marketing.action_drip_ses_event_log')">
+                        SES Event Logs
+                    </button>
                     <button class="btn btn-outline-secondary btn-sm" t-on-click="() => this.downloadCsv(this.state.activeTab === 'recipients' ? 'recipients' : (this.state.activeTab === 'funnel' ? 'funnel' : 'campaigns'))">
                         Export CSV
                     </button>
@@ -148,6 +151,15 @@
                             <option value="bounce" t-att-selected="this.state.filters.trace_status === 'bounce'">Bounced</option>
                             <option value="error" t-att-selected="this.state.filters.trace_status === 'error'">Failed</option>
                             <option value="cancel" t-att-selected="this.state.filters.trace_status === 'cancel'">Cancelled</option>
+                        </select>
+                    </div>
+                    <div class="col-6 col-md-1">
+                        <label class="form-label form-label-sm mb-1 text-muted">SES Status</label>
+                        <select class="form-select form-select-sm" t-att-value="this.state.filters.ses_delivery_status" t-on-change="(ev) => this.onFilterInput('ses_delivery_status', ev.target.value)">
+                            <option value="" t-att-selected="this.state.filters.ses_delivery_status === ''">All</option>
+                            <t t-foreach="this.state.options.ses_statuses || []" t-as="ss" t-key="ss.value">
+                                <option t-att-value="ss.value" t-att-selected="this.state.filters.ses_delivery_status === ss.value"><t t-esc="ss.label"/></option>
+                            </t>
                         </select>
                     </div>
                     <div class="col-auto d-flex align-items-center pt-3">
@@ -432,12 +444,13 @@
                                         <th>Email</th>
                                         <th>Email Subject</th>
                                         <th>Action Group</th>
-                                        <th class="text-end">Delivered</th>
+                                        <th class="text-end">Delivered (SES)</th>
                                         <th class="text-end">Opened (%)</th>
                                         <th class="text-end">Unique Clicks (%)</th>
                                         <th class="text-end">CTOR %</th>
                                         <th class="text-end">Reg / Non / Uncl</th>
                                         <th class="text-end">Bounced (H/S)</th>
+                                        <th class="text-end">Complaints</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -448,16 +461,17 @@
                                             <td class="text-dark"><t t-esc="row.internal_name"/></td>
                                             <td class="fw-semibold text-primary"><t t-esc="row.subject"/></td>
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
-                                            <td class="text-end"><t t-esc="row.delivered"/></td>
+                                            <td class="text-end"><t t-esc="row.delivered"/> <small class="text-muted" t-if="row.ses_confirmed_delivered">(<t t-esc="row.ses_confirmed_delivered"/>)</small></td>
                                             <td class="text-end"><t t-esc="row.opened"/> (<t t-esc="row.opened_pct"/>%)</td>
                                             <td class="text-end"><t t-esc="row.clicked"/> (<t t-esc="row.clicks_pct"/>%)</td>
                                             <td class="text-end"><t t-esc="row.ctor"/>%</td>
                                             <td class="text-end"><t t-esc="row.clicked_registered"/> / <t t-esc="row.clicked_non_registered"/> / <t t-esc="row.clicked_unclassified"/></td>
                                             <td class="text-end"><t t-esc="row.bounced"/> (<t t-esc="row.hard_bounced"/>/<t t-esc="row.soft_bounced"/>)</td>
+                                            <td class="text-end"><t t-esc="row.ses_complaints || 0"/></td>
                                         </tr>
                                     </t>
                                     <tr t-if="!this.state.dashboard.tables.recent_campaigns.length">
-                                        <td colspan="11" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
+                                        <td colspan="12" class="text-center text-muted py-3">No mailings found for the selected filters.</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -602,9 +616,9 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th>Sent Date</th><th>Category</th><th>Email</th><th>Email Subject</th><th>Action Group</th><th>List</th>
-                                        <th class="text-end">Delivered</th><th class="text-end">Opened</th>
+                                        <th class="text-end">Delivered</th><th class="text-end">SES Conf.</th><th class="text-end">Opened</th>
                                         <th class="text-end">Unique Clicks</th><th class="text-end">Human Clicks</th><th class="text-end">Bots</th>
-                                        <th class="text-end">Reg / Non / Uncl</th><th class="text-end">Bounced (H/S)</th><th class="text-end">Open %</th><th class="text-end">CTOR %</th>
+                                        <th class="text-end">Reg / Non / Uncl</th><th class="text-end">Bounced (H/S)</th><th class="text-end">Complaints</th><th class="text-end">Open %</th><th class="text-end">CTOR %</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -617,12 +631,14 @@
                                             <td><t t-esc="row.action_group_name || '-'"/></td>
                                             <td><t t-esc="row.mailing_list_name || '-'"/></td>
                                             <td class="text-end"><t t-esc="row.delivered"/></td>
+                                            <td class="text-end"><t t-esc="row.ses_confirmed_delivered || 0"/></td>
                                             <td class="text-end"><t t-esc="row.opened"/></td>
                                             <td class="text-end"><t t-esc="row.clicked"/></td>
                                             <td class="text-end"><t t-esc="row.total_clicks"/></td>
                                             <td class="text-end text-muted"><t t-esc="row.robot_clicks"/></td>
                                             <td class="text-end"><t t-esc="row.clicked_registered"/> / <t t-esc="row.clicked_non_registered"/> / <t t-esc="row.clicked_unclassified"/></td>
                                             <td class="text-end"><t t-esc="row.bounced"/> (<t t-esc="row.hard_bounced"/>/<t t-esc="row.soft_bounced"/>)</td>
+                                            <td class="text-end"><t t-esc="row.ses_complaints || 0"/></td>
                                             <td class="text-end"><t t-esc="row.opened_pct"/>%</td>
                                             <td class="text-end"><t t-esc="row.ctor"/>%</td>
                                         </tr>
@@ -693,7 +709,7 @@
                                 <thead class="table-light">
                                     <tr>
                                         <th>Name</th><th>Email</th><th>Mailing</th><th>Sub-Client</th><th>Country</th><th>Cohort</th>
-                                        <th>Sent</th><th>Opened</th><th>Clicked (H/Bot)</th><th>Status</th><th>Reg Status</th>
+                                        <th>Sent</th><th>Opened</th><th>Clicked (H/Bot)</th><th>Status / SES</th><th>Diagnostic</th><th>Reg Status</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -708,12 +724,13 @@
                                             <td><t t-esc="r.sent_datetime"/></td>
                                             <td><t t-esc="r.open_datetime || '-'"/></td>
                                             <td><t t-esc="r.links_click_datetime || '-'"/> (<t t-esc="r.human_clicks"/>/<t t-esc="r.robot_clicks"/>)</td>
-                                            <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span> <span t-if="r.ses_delivery_status" class="badge text-bg-info"><t t-esc="r.ses_delivery_status"/></span></td>
+                                            <td><span class="badge text-bg-secondary"><t t-esc="r.trace_status"/></span> <span t-if="r.ses_delivery_status" class="badge text-bg-info"><t t-esc="r.ses_delivery_status"/></span> <small class="text-muted" t-if="r.ses_bounce_type">(<t t-esc="r.ses_bounce_type"/>)</small></td>
+                                            <td class="small text-muted text-truncate" style="max-width: 180px;" t-att-title="r.failure_reason"><t t-esc="r.failure_reason || '-'"/></td>
                                             <td><t t-esc="r.registration_status"/></td>
                                         </tr>
                                     </t>
                                     <tr t-if="!this.state.recipientsPage.rows.length">
-                                        <td colspan="11" class="text-center text-muted py-3">No recipient trace rows match current filters.</td>
+                                        <td colspan="12" class="text-center text-muted py-3">No recipient trace rows match current filters.</td>
                                     </tr>
                                 </tbody>
                             </table>

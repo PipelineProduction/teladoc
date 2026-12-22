@@ -27,6 +27,8 @@
                 <field name="clicked_registered_count" type="measure"/>
                 <field name="clicked_non_registered_count" type="measure"/>
                 <field name="replied_count" type="measure"/>
+                <field name="ses_confirmed_count" type="measure"/>
+                <field name="ses_complaint_count" type="measure"/>
                 <field name="bounced_count" type="measure"/>
                 <field name="hard_bounced_count" type="measure"/>
                 <field name="soft_bounced_count" type="measure"/>
@@ -71,6 +73,12 @@
                        decoration-info="trace_status == 'sent'"
                        decoration-warning="trace_status == 'outgoing'"
                        decoration-danger="trace_status in ('bounce', 'error', 'cancel')"/>
+                <field name="ses_delivery_status" widget="badge" optional="show"
+                       decoration-success="ses_delivery_status == 'delivered'"
+                       decoration-info="ses_delivery_status == 'accepted'"
+                       decoration-warning="ses_delivery_status == 'soft_bounce'"
+                       decoration-danger="ses_delivery_status in ('hard_bounce', 'complaint', 'rejected', 'rendering_failure')"/>
+                <field name="ses_bounce_type" optional="hide"/>
                 <field name="bounce_type" optional="show"/>
                 <field name="failure_type" optional="hide"/>
                 <field name="human_click_count" optional="show"/>
@@ -99,11 +107,16 @@
                 <field name="sub_client"/>
                 <field name="country"/>
                 <field name="cohort_group"/>
+                <field name="ses_delivery_status"/>
                 <filter string="Sent" name="filter_sent" domain="[('sent_count', '&gt;', 0)]"/>
+                <filter string="SES Confirmed" name="filter_ses_confirmed" domain="[('ses_confirmed_count', '&gt;', 0)]"/>
                 <filter string="Opened" name="filter_opened" domain="[('opened_count', '&gt;', 0)]"/>
                 <filter string="Clicked" name="filter_clicked" domain="[('clicked_count', '&gt;', 0)]"/>
                 <filter string="Replied" name="filter_replied" domain="[('replied_count', '&gt;', 0)]"/>
                 <filter string="Bounced" name="filter_bounced" domain="[('bounced_count', '&gt;', 0)]"/>
+                <filter string="SES Hard Bounce" name="filter_ses_hard_bounce" domain="[('ses_delivery_status', '=', 'hard_bounce')]"/>
+                <filter string="SES Soft Bounce" name="filter_ses_soft_bounce" domain="[('ses_delivery_status', '=', 'soft_bounce')]"/>
+                <filter string="SES Complaints" name="filter_ses_complaint" domain="[('ses_complaint_count', '&gt;', 0)]"/>
                 <filter string="Errors" name="filter_error" domain="[('error_count', '&gt;', 0)]"/>
                 <filter string="Unsubscribed" name="filter_unsubscribed" domain="[('unsubscribed_count', '&gt;', 0)]"/>
                 <separator/>
@@ -122,6 +135,7 @@
                     <filter string="Cohort" name="group_cohort" context="{'group_by': 'cohort_group'}"/>
                     <filter string="Language" name="group_language" context="{'group_by': 'language'}"/>
                     <filter string="Status" name="group_status" context="{'group_by': 'trace_status'}"/>
+                    <filter string="SES Delivery Status" name="group_ses_status" context="{'group_by': 'ses_delivery_status'}"/>
                     <filter string="Event Date" name="group_event_date" context="{'group_by': 'event_date:day'}"/>
                 </group>
             </search>
@@ -526,10 +540,33 @@
         </field>
     </record>
 
+    <record id="view_drip_ses_event_log_pivot" model="ir.ui.view">
+        <field name="name">drip.ses.event.log.pivot</field>
+        <field name="model">drip.ses.event.log</field>
+        <field name="arch" type="xml">
+            <pivot string="AWS SES Event Analysis" sample="1">
+                <field name="mailing_id" type="row"/>
+                <field name="event_type" type="col"/>
+                <field name="processing_status" type="col"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_drip_ses_event_log_graph" model="ir.ui.view">
+        <field name="name">drip.ses.event.log.graph</field>
+        <field name="model">drip.ses.event.log</field>
+        <field name="arch" type="xml">
+            <graph string="AWS SES Events Over Time" type="bar" stacked="True" sample="1">
+                <field name="event_timestamp" interval="day"/>
+                <field name="event_type"/>
+            </graph>
+        </field>
+    </record>
+
     <record id="action_drip_ses_event_log" model="ir.actions.act_window">
         <field name="name">AWS SES Event Logs</field>
         <field name="res_model">drip.ses.event.log</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">list,pivot,graph,form</field>
         <field name="search_view_id" ref="view_drip_ses_event_log_search"/>
     </record>
 

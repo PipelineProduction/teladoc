@@ -42,20 +42,23 @@ def _bool_param(env, key, default=True):
     return str(raw).strip().lower() not in ("0", "false", "no", "off")
 
 
+SES_DELIVERY_STATUS_SELECTION = [
+    ("accepted", "Accepted by SES"),
+    ("delivered", "Delivered (SES Confirmed)"),
+    ("hard_bounce", "Hard Bounce (Permanent)"),
+    ("soft_bounce", "Soft Bounce (Transient)"),
+    ("complaint", "Spam Complaint"),
+    ("rejected", "Rejected by SES"),
+    ("rendering_failure", "Rendering Failure"),
+]
+
+
 class MailingTraceSES(models.Model):
     _inherit = "mailing.trace"
 
     ses_message_id = fields.Char(string="AWS SES Message ID", index="btree_not_null", copy=False)
     ses_delivery_status = fields.Selection(
-        [
-            ("accepted", "Accepted by SES"),
-            ("delivered", "Delivered (SES Confirmed)"),
-            ("hard_bounce", "Hard Bounce (Permanent)"),
-            ("soft_bounce", "Soft Bounce (Transient)"),
-            ("complaint", "Spam Complaint"),
-            ("rejected", "Rejected by SES"),
-            ("rendering_failure", "Rendering Failure"),
-        ],
+        SES_DELIVERY_STATUS_SELECTION,
         string="SES Delivery Status",
         index="btree_not_null",
         copy=False,

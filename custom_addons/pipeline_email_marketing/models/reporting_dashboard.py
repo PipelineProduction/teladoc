@@ -11,6 +11,7 @@ from .reporting_trace_sql import (
     effective_reg_status_sql,
     effective_report_category_sql,
 )
+from .ses_webhook import SES_DELIVERY_STATUS_SELECTION
 
 
 def _pct(num, den):
@@ -291,6 +292,13 @@ class DripReportingDashboard(models.AbstractModel):
         if filters.get("trace_status"):
             clauses.append("mt.trace_status = %s")
             params.append(filters["trace_status"])
+        if filters.get("ses_delivery_status"):
+            ses_val = str(filters["ses_delivery_status"]).strip()
+            if ses_val == "none":
+                clauses.append("COALESCE(mt.ses_delivery_status, '') = ''")
+            else:
+                clauses.append("mt.ses_delivery_status = %s")
+                params.append(ses_val)
 
         return " AND ".join(clauses), params
 
@@ -577,6 +585,9 @@ class DripReportingDashboard(models.AbstractModel):
             "sub_clients": sub_clients,
             "audience_tags": audience_tags,
             "months": months,
+            "ses_statuses": [{"value": k, "label": lbl} for k, lbl in SES_DELIVERY_STATUS_SELECTION] + [
+                {"value": "none", "label": "No SES Event Yet"},
+            ],
             "report_scopes": [
                 {"value": "all", "label": "All Emails"},
                 {"value": "launch_report", "label": "Report 1: Launch + Family Invite"},
@@ -1001,6 +1012,9 @@ class DripReportingDashboard(models.AbstractModel):
             {cte_sql}
             SELECT
                 CASE
+                    WHEN mt.ses_delivery_status = 'complaint' THEN 'ses_complaint'
+                    WHEN mt.ses_delivery_status = 'rejected' THEN 'ses_rejected'
+                    WHEN mt.ses_delivery_status = 'rendering_failure' THEN 'ses_rendering_failure'
                     WHEN mt.trace_status = 'bounce' AND ({bounce_sql}) = 'hard' THEN 'hard_bounce'
                     WHEN mt.trace_status = 'bounce' THEN 'soft_bounce'
                     ELSE COALESCE(NULLIF(TRIM(mt.failure_type), ''), mt.trace_status)
@@ -1008,7 +1022,10 @@ class DripReportingDashboard(models.AbstractModel):
                 COUNT(*)::integer AS cnt
             {self._BASE_JOIN}
             WHERE {where_sql}
-              AND mt.trace_status IN ('bounce', 'error', 'cancel')
+              AND (
+                  mt.trace_status IN ('bounce', 'error', 'cancel')
+                  OR mt.ses_delivery_status IN ('complaint', 'rejected', 'rendering_failure')
+              )
             GROUP BY 1
             ORDER BY cnt DESC
             """,
@@ -1018,6 +1035,9 @@ class DripReportingDashboard(models.AbstractModel):
         label_map = {
             "hard_bounce": _("Hard Bounce"),
             "soft_bounce": _("Soft Bounce"),
+            "ses_complaint": _("SES Spam Complaint"),
+            "ses_rejected": _("Rejected by SES"),
+            "ses_rendering_failure": _("SES Rendering Failure"),
             "bounce": _("Bounced"),
             "error": _("SMTP / Send Error"),
             "cancel": _("Cancelled / Excluded"),
@@ -1505,14 +1525,16 @@ class DripReportingDashboard(models.AbstractModel):
             writer.writerow([
                 "Contact Name", "Email", "Mailing Subject", "Sub-Client", "Country", "Cohort", "Language",
                 "Sent Date", "Open Date", "Human Click Date", "Human Clicks", "Robot Clicks",
-                "Status", "Bounce Type", "Reg Status", "App Registered", "Registration Date", "Failure Reason",
+                "Status", "SES Delivery Status", "SES Bounce Type", "Bounce Type",
+                "Reg Status", "App Registered", "Registration Date", "Failure Reason",
             ])
             for r in data:
                 writer.writerow([
                     r["contact_name"], r["email"], r["campaign_subject"], r["sub_client"], r["country"],
                     r["cohort_group"], r["language"], r["sent_datetime"], r["open_datetime"],
                     r["links_click_datetime"], r["human_clicks"], r["robot_clicks"], r["trace_status"],
-                    r["bounce_type"], r["registration_status"], r["app_registered"], r["registration_date"], r["failure_reason"],
+                    r["ses_delivery_status"], r["ses_bounce_type"], r["bounce_type"],
+                    r["registration_status"], r["app_registered"], r["registration_date"], r["failure_reason"],
                 ])
             filename = "email_marketing_recipients_report.csv"
         elif section == "funnel":
@@ -1533,18 +1555,18 @@ class DripReportingDashboard(models.AbstractModel):
             data = self.get_campaigns_page(filters, offset=0, limit=1000, search=search)["rows"]
             writer.writerow([
                 "Sent Date", "Category", "Audience Tag", "Subject", "Action Group", "Step #", "Mailing List", "Status",
-                "Targeted", "Delivered", "Unique Opened", "Unique Clickers", "Total Human Clicks", "Robot Clicks",
+                "Targeted", "Delivered", "SES Confirmed", "Unique Opened", "Unique Clickers", "Total Human Clicks", "Robot Clicks",
                 "Clicked & Reg", "Clicked & Non-Reg", "Clicked & Unclassified",
-                "Unsubscribed", "Hard Bounce", "Soft Bounce",
+                "Unsubscribed", "SES Complaints", "Hard Bounce", "Soft Bounce",
                 "Delivered %", "Opened %", "Click %", "CTOR %", "Bounce %",
             ])
             for r in data:
                 writer.writerow([
                     r["sent_date"], r["report_category"], r["audience_tag"], r["subject"],
                     r["action_group_name"], r["step_number"], r["mailing_list_name"], r["state"],
-                    r["total"], r["delivered"], r["opened"], r["unique_clicks"], r["total_clicks"], r["robot_clicks"],
+                    r["total"], r["delivered"], r["ses_confirmed_delivered"], r["opened"], r["unique_clicks"], r["total_clicks"], r["robot_clicks"],
                     r["clicked_registered"], r["clicked_non_registered"], r["clicked_unclassified"],
-                    r["unsubscribed"], r["hard_bounced"], r["soft_bounced"],
+                    r["unsubscribed"], r["ses_complaints"], r["hard_bounced"], r["soft_bounced"],
                     r["received_pct"], r["opened_pct"], r["clicks_pct"], r["ctor"], r["bounced_pct"],
                 ])
             filename = "email_marketing_campaigns_report.csv"
