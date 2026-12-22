@@ -63,7 +63,7 @@
         <field name="model">mailing.trace</field>
         <field name="inherit_id" ref="mass_mailing.mailing_trace_view_form"/>
         <field name="arch" type="xml">
-            <xpath expr="//group[@string='Marketing']" position="after">
+            <xpath expr="//sheet/group" position="inside">
                 <group string="AWS SES Delivery &amp; Events"
                        invisible="not ses_delivery_status and not ses_message_id and not ses_event_ids">
                     <field name="ses_delivery_status" widget="badge"/>
