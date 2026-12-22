@@ -101,10 +101,11 @@ class DripMailingListRule(models.Model):
         self.mailing_list_id = rec.id
         return rec
 
-    def _sync_contact_membership(self, contact):
+    def _sync_contact_membership(self, contact, exclude_removal_list_ids=None):
         """Evaluate all auto_assign_on_import rules for a single contact."""
         Contact = self.env["mailing.contact"].sudo()
         active_rules = self.sudo().search([("active", "=", True), ("auto_assign_on_import", "=", True)])
+        excluded_removals = set(exclude_removal_list_ids or ())
         to_add = self.env["mailing.list"]
         to_remove = self.env["mailing.list"]
         for rule in active_rules:
@@ -112,7 +113,11 @@ class DripMailingListRule(models.Model):
             domain = [("id", "=", contact.id)] + rule._get_effective_domain()
             if Contact.search_count(domain):
                 to_add |= target_list
-            elif rule.sync_removals_on_import and target_list in contact.list_ids:
+            elif (
+                rule.sync_removals_on_import
+                and target_list in contact.list_ids
+                and target_list.id not in excluded_removals
+            ):
                 to_remove |= target_list
         to_remove -= to_add
         cmds = [(3, lst.id) for lst in to_remove] + [(4, lst.id) for lst in to_add]

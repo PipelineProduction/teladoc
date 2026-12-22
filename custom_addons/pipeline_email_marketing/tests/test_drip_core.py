@@ -1309,12 +1309,14 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         rewritten = _rewrite_sharpspring_landing_links(
             '<a href="https://info.vhealth-teladochealth.com/stop-register/">Stop</a>'
             '<a href="https://info.vhealth-teladochealth.com/invite?client=iseglobal">Invite</a>'
-            '<a href="https://teladoc.skysize.io/vhealth/stop-register">OdooStop</a>',
+            '<a href="https://teladoc.skysize.io/vhealth/stop-register">OdooStop</a>'
+            '<a href="https://teladoc.skysize.io/vhealth/stop-register/">OdooStopSlash</a>'
+            '<a href="/stop-register/">RelStopSlash</a>',
             primary,
         )
         self.assertIn("/vhealth/stop-register", rewritten)
         self.assertIn("/vhealth/invite-family", rewritten)
-        self.assertEqual(rewritten.count(f"cid={primary.id}"), 3)
+        self.assertEqual(rewritten.count(f"cid={primary.id}"), 5)
         self.assertIn("client=iseglobal", rewritten)
 
         # Stop Register workflow updates all fields & lists
@@ -1579,3 +1581,48 @@ class TestPipelineEmailMarketingCore(TransactionCase):
             c_sr.write({"x_studio_sub_group": "Group A"})
             self.assertEqual(post_mock.call_count, 2)
         self.assertTrue(self.env["drip.workflow.log"].search([("workflow_id", "=", wf_ext.id), ("contact_id", "=", c_sr.id), ("status", "=", "executed")]))
+
+    def test_stop_register_keeps_lists_even_with_strict_dynamic_rules_and_sync_after(self):
+        Page = self.env["drip.landing.page"]
+        Workflow = self.env["drip.workflow"]
+        Rule = self.env["drip.mailing.list.rule"]
+        List = self.env["mailing.list"]
+        Contact = self.env["mailing.contact"]
+
+        Page._ensure_default_landing_pages_and_rules()
+        stop_page = Page.search([("slug", "=", "stop-register")], limit=1)
+        wf_stop = Workflow.search([("code", "=", "wf_aetna_stop_register")], limit=1)
+        self.assertTrue(wf_stop)
+        self.assertFalse(wf_stop.sync_list_rules_after)
+
+        # Simulate existing DB where strict dynamic list rules have sync_removals_on_import=True
+        # and wf_aetna_stop_register still has sync_list_rules_after=True
+        reg_list = List.search([("name", "=ilike", "All REGISTERED members")], limit=1)
+        Rule.create({
+            "name": "All Registered Members (Strict)",
+            "mailing_list_id": reg_list.id,
+            "require_active_member": True,
+            "filter_domain": "[('x_studio_location_us_or_canada', '=', True), '|', ('x_studio_app_unique_registered', '=', 'Yes'), ('x_studio_app_registered', '=', 'Yes')]",
+            "auto_assign_on_import": True,
+            "sync_removals_on_import": True,
+        })
+        already_rule = Rule.search([("name", "=", "Members who are already registered (work/personal)")], limit=1)
+        already_rule.write({"sync_removals_on_import": True})
+        wf_stop.write({"sync_list_rules_after": True})
+
+        # Contact missing x_studio_client='Aetna', x_studio_vhealth_contact=True, and x_studio_location_us_or_canada=True
+        contact = Contact.create({
+            "name": "Any Email Contact",
+            "email": "any.email.stop@example.com",
+            "x_studio_vhealth_contact": False,
+            "x_studio_location_us_or_canada": False,
+        })
+        stop_page._process_stop_register(contact, source_url=contact.get_stop_register_url())
+
+        self.assertEqual(contact.x_studio_app_registered, "Yes")
+        self.assertEqual(contact.x_studio_app_unique_registered, "Yes")
+        self.assertEqual(contact.x_studio_are_you_registered_with_vhealth_by_aetna, "Yes")
+        self.assertTrue(contact.x_studio_not_registered_anymore)
+        list_names = contact.list_ids.mapped("name")
+        self.assertIn("Members who are already registered (work/personal)", list_names)
+        self.assertIn("All REGISTERED members", list_names)

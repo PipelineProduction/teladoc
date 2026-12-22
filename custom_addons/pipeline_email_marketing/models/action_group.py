@@ -517,6 +517,18 @@ class DripActionStepMixin(models.AbstractModel):
             _logger.warning("Single-contact workflow email dispatch warning (mailing %s): %s", new_mailing.id, exc)
         return new_mailing
 
+    def _resolve_target_mailing_list(self, create=False):
+        """Resolve target_mailing_list_id or fall back to target_list_name lookup/creation."""
+        self.ensure_one()
+        if self.target_mailing_list_id:
+            return self.target_mailing_list_id
+        clean_name = (self.target_list_name or "").strip()
+        if not clean_name:
+            return self.env["mailing.list"]
+        if create:
+            return _get_or_create_list(self.env, clean_name)
+        return self.env["mailing.list"].sudo().search([("name", "=ilike", clean_name)], limit=1)
+
     def _execute_for_contact(self, contact, workflow=None, action_group=None):
         """Execute this single step for a single mailing.contact."""
         self.ensure_one()
@@ -534,16 +546,13 @@ class DripActionStepMixin(models.AbstractModel):
             return _("Kept existing %s (not overwritten).") % fname
 
         if self.action_type == "add_to_list":
-            target_list = self.target_mailing_list_id or _get_or_create_list(self.env, self.target_list_name)
+            target_list = self._resolve_target_mailing_list(create=True)
             if target_list and target_list not in contact.list_ids:
                 contact.sudo().write({"list_ids": [(4, target_list.id)]})
             return _("Added to list '%s'.") % (target_list.name if target_list else "")
 
         if self.action_type == "remove_from_list":
-            target_list = (
-                self.target_mailing_list_id
-                or (self.target_list_name and self.env["mailing.list"].sudo().search([("name", "=ilike", self.target_list_name.strip())], limit=1))
-            )
+            target_list = self._resolve_target_mailing_list(create=False)
             if target_list and target_list in contact.list_ids:
                 contact.sudo().write({"list_ids": [(3, target_list.id)]})
             return _("Removed from list '%s'.") % (target_list.name if target_list else (self.target_list_name or ""))

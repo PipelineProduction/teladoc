@@ -389,7 +389,7 @@ _SHARPSPRING_LP_LINK_RE = re.compile(
 )
 
 _ODOO_LP_LINK_RE = re.compile(
-    r"""(?P<prefix>\bhref\s*=\s*)(?P<quote>["'])(?P<origin>https?://[^"'/]+)?(?P<path>/(?:vhealth/)?(?:stop-register|invite-family|info))(?P<query>\?[^"'#]*)?(?P<frag>#[^"']*)?(?P=quote)""",
+    r"""(?P<prefix>\bhref\s*=\s*)(?P<quote>["'])(?P<origin>https?://[^"'/]+)?(?P<path>/(?:vhealth/)?(?:stop-register|invite-family|info))/?(?P<query>\?[^"'#]*)?(?P<frag>#[^"']*)?(?P=quote)""",
     re.IGNORECASE,
 )
 

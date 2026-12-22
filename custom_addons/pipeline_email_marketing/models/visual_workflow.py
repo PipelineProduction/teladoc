@@ -246,10 +246,19 @@ class DripVisualWorkflow(models.Model):
 
         try:
             with self.env.cr.savepoint():
+                added_list_ids = set()
                 if wf_self.action_group_id and wf_self.action_group_id.active:
                     ag_summary = wf_self.action_group_id.execute_for_contact(contact_ctx, workflow=wf_self)
                     if ag_summary:
                         summaries.append(f"[{wf_self.action_group_id.name}] {ag_summary}")
+                    ag_steps = wf_self.action_group_id.step_ids.filtered(lambda s: s.active).sorted(key=lambda s: (s.sequence, s.id))
+                    for ag_step in ag_steps:
+                        if ag_step.action_type == "add_to_list":
+                            lst = ag_step._resolve_target_mailing_list(create=False)
+                            if lst:
+                                added_list_ids.add(lst.id)
+                        if ag_step.delay_days > 0 or ag_step.delay_minutes > 0:
+                            break
 
                 actions = wf_self.action_ids.filtered(lambda a: a.active).sorted(key=lambda a: (a.sequence, a.id))
                 cumulative_delay = timedelta(0)
@@ -266,12 +275,19 @@ class DripVisualWorkflow(models.Model):
                         step_note = act._execute_for_contact(contact_ctx, workflow=wf_self)
                         if step_note:
                             summaries.append(step_note)
+                        if act.action_type == "add_to_list":
+                            lst = act._resolve_target_mailing_list(create=False)
+                            if lst:
+                                added_list_ids.add(lst.id)
 
                     if idx < len(actions) - 1 and (act.delay_days > 0 or act.delay_minutes > 0):
                         cumulative_delay += timedelta(days=act.delay_days, minutes=act.delay_minutes)
 
                 if wf_self.sync_list_rules_after:
-                    self.env["drip.mailing.list.rule"].sudo().with_context(_drip_wf_stack=new_stack)._sync_contact_membership(contact_ctx)
+                    self.env["drip.mailing.list.rule"].sudo().with_context(_drip_wf_stack=new_stack)._sync_contact_membership(
+                        contact_ctx,
+                        exclude_removal_list_ids=added_list_ids,
+                    )
                     summaries.append(_("Synced Dynamic List Rules"))
         except Exception as exc:
             status = "error"
@@ -782,7 +798,7 @@ class DripVisualWorkflow(models.Model):
                 "name": "7. [Aetna] Stop Register - vHealth App",
                 "sequence": 70,
                 "description": "Triggers when a contact clicks or visits the /stop-register/ URL; marks them registered, stops reminders, and adds to registered lists.",
-                "sync_list_rules_after": True,
+                "sync_list_rules_after": False,
                 "triggers": [
                     {
                         "sequence": 10,
