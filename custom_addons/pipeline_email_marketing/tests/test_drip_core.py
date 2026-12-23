@@ -586,6 +586,98 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         self.assertNotIn("1320px", rendered)
         self.assertIn("design-element", m.body_arch)
 
+    def test_mobile_responsive_layout_bootstrap_rows_tables_and_images(self):
+        from ..models.mailing import fix_odoo_email_html_for_gmail
+
+        arch = (
+            '<div class="o_layout"><div class="container o_mail_wrapper"><div class="row"><div class="col o_mail_wrapper_td">'
+            '<section class="pt32 pb32"><div class="container"><div class="row align-items-center">'
+            '<div class="col-md-6 col-12"><img src="/custom/hero.png" width="900" height="400" style="width: 500px; height: 250px;"/></div>'
+            '<div class="col-md-6 col-12"><p>Column Two</p><a class="btn btn-primary" href="#">Click</a></div>'
+            '</div></div></section>'
+            '<section><table><colgroup><col style="width: 33.33%;"/><col style="width: 33.33%;"/><col style="width: 33.33%;"/></colgroup>'
+            '<tbody><tr><td>A</td><td>B</td><td>C</td></tr></tbody></table></section>'
+            '</div></div></div></div>'
+        )
+        converted = fix_odoo_email_html_for_gmail(arch)
+        self.assertIn("vh-outer-td", converted)
+        self.assertIn("vh-container", converted)
+        self.assertIn("vh-mobile-table", converted)
+        self.assertIn("vh-stack-col", converted)
+        self.assertIn('width="50%"', converted)
+        self.assertIn('width="33.33%"', converted)
+        self.assertIn('width="600"', converted)
+        self.assertIn("max-width: 500px", converted)
+        self.assertIn("height: auto;", converted)
+        self.assertNotIn("height: 250px", converted)
+        self.assertNotIn('height="400"', converted)
+
+        # Full document wrapping (like mass_mailing_mail_layout) puts viewport + responsive CSS inside <head>
+        doc = (
+            '<!DOCTYPE html><html><head>'
+            '<meta name="viewport" content="width=device-width; initial-scale=1.0; maximum-scale=1.0; user-scalable=no;"/>'
+            '<style>img:only-child:not(.img-fluid){min-width:100%!important;}</style>'
+            '</head><body>' + converted + '<img src="https://example.com/mail/track/1/blank.gif" width="1" height="1"/></body></html>'
+        )
+        final_doc = fix_odoo_email_html_for_gmail(doc)
+        head_part, body_part = final_doc.split("</head>", 1)
+        self.assertIn('content="width=device-width, initial-scale=1.0"', head_part)
+        self.assertIn('id="vh-mobile-email-css"', head_part)
+        self.assertNotIn('id="vh-mobile-email-css"', body_part)
+        self.assertIn("https://example.com/mail/track/1/blank.gif", body_part)
+
+        # Basic theme without o_mail_wrapper
+        basic_arch = '<div class="o_layout o_basic_theme"><div class="oe_structure"><p>Simple</p></div></div>'
+        basic_converted = fix_odoo_email_html_for_gmail(basic_arch)
+        self.assertIn("vh-container", basic_converted)
+        self.assertIn("Simple", basic_converted)
+
+    def test_mail_compose_mass_mail_hardens_outgoing_body_html(self):
+        Contact = self.env["mailing.contact"]
+        MailingList = self.env["mailing.list"]
+        Mailing = self.env["mailing.mailing"]
+
+        mlist = MailingList.create({"name": "Mobile Send List"})
+        c = Contact.create({
+            "name": "Mobile Tester",
+            "email": "mobile.tester@example.com",
+            "x_studio_aetna_language": "Spanish",
+            "list_ids": [(4, mlist.id)],
+        })
+        arch = (
+            '<div class="o_layout"><div class="container o_mail_wrapper"><div class="row"><div class="col o_mail_wrapper_td">'
+            '<section><div class="container"><div class="row">'
+            '<div class="col-md-6 col-12"><t t-if="object.x_studio_aetna_language == \'Spanish\'">Hola</t><t t-else="">Hello</t></div>'
+            '<div class="col-md-6 col-12"><p>Col 2</p></div>'
+            '</div></div></section>'
+            '</div></div></div></div>'
+        )
+        m = Mailing.create({
+            "subject": "Mobile Compose Test",
+            "is_template": True,
+            "mailing_model_id": self.env.ref("mass_mailing.model_mailing_contact").id,
+            "body_arch": arch,
+            "body_html": "<p>placeholder</p>",
+        })
+        m.action_fix_gmail_layout()
+        self.assertIn("t-if=", m.body_html or "")
+        self.assertIn("vh-mobile-table", m.body_html or "")
+
+        composer = self.env["mail.compose.message"].create({
+            "composition_mode": "mass_mail",
+            "mass_mailing_id": m.id,
+            "model": "mailing.contact",
+            "subject": m.subject,
+            "body": m.body_html,
+        })
+        mail_vals = composer._prepare_mail_values([c.id])[c.id]
+        out_html = mail_vals["body_html"]
+        self.assertIn("Hola", out_html)
+        self.assertIn("vh-container", out_html)
+        self.assertIn("vh-mobile-table", out_html)
+        self.assertIn('id="vh-mobile-email-css"', out_html.split("</head>", 1)[0])
+        self.assertIn('content="width=device-width, initial-scale=1.0"', out_html.split("</head>", 1)[0])
+
     def test_reporting_dashboard_real_data_and_sql_views(self):
         """Reporting service and SQL report views aggregate live mailings, traces, and drip funnel steps."""
         Mailing = self.env["mailing.mailing"]

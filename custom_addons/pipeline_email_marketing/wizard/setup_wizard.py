@@ -484,14 +484,16 @@ class DripSetupWizard(models.TransientModel):
                 """
             )
 
-        # Rebuild clean Gmail-safe QWeb body_html from body_arch via SQL (bypasses fields.Html sanitization)
-        # whenever body_html contains Odoo ToInline bloat (design-element/1320px/o_stacking_wrapper) or stripped <t> blocks.
+        # Rebuild clean Gmail & mobile-safe QWeb body_html from body_arch via SQL (bypasses fields.Html sanitization)
+        # whenever body_html contains Odoo ToInline bloat (design-element/1320px/o_stacking_wrapper), stripped <t> blocks,
+        # or predates mobile layout hardening (vh-outer-td / vh-mobile-table).
         if "mailing.mailing" in self.env:
             arch_mailings = self.env["mailing.mailing"].sudo().search([
                 ("body_arch", "!=", False),
-                "|", "|", "|",
+                "|", "|", "|", "|",
                 ("body_arch", "ilike", "t-if="),
                 ("body_arch", "ilike", "o_mail_wrapper"),
+                ("body_arch", "ilike", "o_layout"),
                 ("body_arch", "ilike", "<section"),
                 ("body_arch", "ilike", "t-out="),
             ])
@@ -507,8 +509,22 @@ class DripSetupWizard(models.TransientModel):
                     )
                     m.invalidate_recordset(["body_html"])
                     restored += 1
+            raw_templates = self.env["mailing.mailing"].sudo().search([
+                ("id", "not in", arch_mailings.ids),
+                ("body_html", "!=", False),
+                "|",
+                ("is_template", "=", True),
+                ("state", "in", ("draft", "in_queue")),
+            ])
+            for m in raw_templates:
+                low_html = (m.body_html or "").lower()
+                if "vh-outer-td" not in low_html and any(
+                    tok in low_html for tok in ("<table", "o_layout", "<section", 'class="row', "class='row")
+                ):
+                    if _rebuild_clean_body_html_sql(self.env, m):
+                        restored += 1
             if restored:
-                _logger.info("Rebuilt clean QWeb Gmail body_html from body_arch on %d mailing record(s).", restored)
+                _logger.info("Rebuilt clean mobile & Gmail body_html on %d mailing record(s).", restored)
 
         if "drip.landing.page" in self.env:
             try:
