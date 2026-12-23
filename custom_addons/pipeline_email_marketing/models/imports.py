@@ -144,6 +144,41 @@ _COUNTRY_ALIAS_CODES = {
 }
 
 
+_US_CA_COUNTRY_NAMES = frozenset({
+    "us", "usa", "u.s.", "u.s.a.", "united states", "united states of america",
+    "ca", "can", "canada",
+})
+
+
+def _bool_csv(value):
+    if not value:
+        return None
+    low = str(value).strip().lower()
+    if low in ("1", "true", "yes", "y", "on"):
+        return True
+    if low in ("0", "false", "no", "n", "off"):
+        return False
+    return None
+
+
+def _resolve_registration_location_us_or_canada(row, country, country_rec):
+    """Default Location US or Canada? to True on registration imports unless explicitly False or non-US/CA."""
+    explicit = _bool_csv(_get(
+        row,
+        "location us or canada?",
+        "location us or canada",
+        "x_studio_location_us_or_canada",
+        "x_drip_location_qualified",
+    ))
+    if explicit is not None:
+        return explicit
+    if not country or not country.strip():
+        return True
+    if country_rec and getattr(country_rec, "code", None) in ("US", "CA"):
+        return True
+    return country.strip().lower() in _US_CA_COUNTRY_NAMES
+
+
 def _resolve_country(env, raw_country):
     """Match a CSV country string (name, ISO-2 code, or common alias) to Odoo's res.country."""
     clean = (raw_country or "").strip()
@@ -523,7 +558,7 @@ class DripRegistrationImport(models.Model):
                             "x_drip_country": country_rec.name if country_rec else country,
                             "x_studio_sub_client": sub_client,
                             "x_studio_sub_group": sub_group,
-                            "x_studio_location_us_or_canada": country.strip().lower() in ("us", "usa", "united states", "canada") if country else False,
+                            "x_studio_location_us_or_canada": _resolve_registration_location_us_or_canada(row, country, country_rec),
                             "x_studio_vhealth_contact": True,
                             "x_studio_app_registered": "Yes",
                             "x_studio_app_unique_registered": "Yes",
@@ -592,17 +627,6 @@ class DripRegistrationImport(models.Model):
                 "import_result": summary,
             })
         return True
-
-
-def _bool_csv(value):
-    if not value:
-        return None
-    low = str(value).strip().lower()
-    if low in ("1", "true", "yes", "y", "on"):
-        return True
-    if low in ("0", "false", "no", "n", "off"):
-        return False
-    return None
 
 
 def _match_selection(Model, field_name, raw_val):

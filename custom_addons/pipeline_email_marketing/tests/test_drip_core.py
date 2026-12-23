@@ -138,7 +138,32 @@ class TestPipelineEmailMarketingCore(TransactionCase):
         reg_batch.action_process_import()
         self.assertEqual(reg_batch.import_status, "completed")
         self.assertEqual(c.x_studio_app_registered, "Yes")
+        self.assertTrue(c.x_studio_location_us_or_canada)
         self.assertIn("Registered Members Global", c.list_ids.mapped("name"))
+
+        # Weekly registration defaults Location US or Canada? = True unless explicitly False or non-US/CA
+        reg_loc_csv = (
+            "Client email,Client Name,Client Surname,Client Country,Location US or Canada?\n"
+            "reg.blank@clientc.com,Blank,Country,,\n"
+            "reg.usa@clientc.com,Usa,Alias,United States of America,\n"
+            "reg.uk@clientc.com,Uk,Member,United Kingdom,\n"
+            "reg.explicit.no@clientc.com,Explicit,False,US,No\n"
+        )
+        reg_loc_batch = self.env["drip.registration.import"].create({
+            "name": "Week 1 Location Rule Test",
+            "import_file": base64.b64encode(reg_loc_csv.encode("utf-8")).decode("ascii"),
+            "push_to_gsheet": False,
+        })
+        reg_loc_batch.action_process_import()
+        self.assertEqual(reg_loc_batch.import_status, "completed")
+        c_blank = Contact.search([("email", "=", "reg.blank@clientc.com")], limit=1)
+        c_usa = Contact.search([("email", "=", "reg.usa@clientc.com")], limit=1)
+        c_uk = Contact.search([("email", "=", "reg.uk@clientc.com")], limit=1)
+        c_no = Contact.search([("email", "=", "reg.explicit.no@clientc.com")], limit=1)
+        self.assertTrue(c_blank.x_studio_location_us_or_canada)
+        self.assertTrue(c_usa.x_studio_location_us_or_canada)
+        self.assertFalse(c_uk.x_studio_location_us_or_canada)
+        self.assertFalse(c_no.x_studio_location_us_or_canada)
 
         rem_csv = "Email,Member Status\nuser1@clientc.com,Remove\n"
         rem_batch = self.env["drip.member.removal"].create({
